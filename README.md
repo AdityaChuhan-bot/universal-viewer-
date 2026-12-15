@@ -4,6 +4,33 @@ A lightweight, fast, local-first Android file viewer built with **Kotlin**, **Je
 
 ---
 
+## Interface Previews
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/previews/home-dashboard.svg" alt="Home Dashboard Preview" width="220" /><br />
+      <sub><strong>Home Dashboard</strong><br />SAF quick actions &amp; format hub</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/previews/file-browser.svg" alt="File Browser Preview" width="220" /><br />
+      <sub><strong>File Browser</strong><br />Mounted folders &amp; fidelity badges</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/previews/pdf-viewer.svg" alt="PDF Viewer Preview" width="220" /><br />
+      <sub><strong>PDF Viewer</strong><br />Progressive paging &amp; glass dock</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/previews/settings-appearance.svg" alt="Settings and Appearance Preview" width="220" /><br />
+      <sub><strong>Settings &amp; Privacy</strong><br />Themes, cache &amp; optional updates</sub>
+    </td>
+  </tr>
+</table>
+
+> *Vector interface previews reflecting the implemented Jetpack Compose Liquid Glass layout and palette (no device screenshots are fabricated).*
+
+---
+
 ## Implemented Features (Android)
 
 - **100% Local & Read-Only**: Opens files directly through Android Storage Access Framework (`OpenDocument`, `OpenDocumentTree`) and **Share / Open With** (`ACTION_VIEW`, `ACTION_SEND`) without broad storage permissions (`READ_EXTERNAL_STORAGE` / `MANAGE_EXTERNAL_STORAGE`).
@@ -82,10 +109,10 @@ KEY_PASSWORD=your_key_password \
 
 The workflow at `.github/workflows/android-build-release.yml` automatically:
 
-1. Runs JVM unit tests and builds the Debug APK on every push and pull request to `main`.
+1. Runs JVM unit tests, generates an ephemeral debug keystore in CI, and builds the Debug APK on every push and pull request to `main` (cleaning up temporary keystores afterward).
 2. Builds a signed Release APK when repository secrets `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` are configured (and skips release signing gracefully when absent).
-3. Uploads build APKs as workflow artifacts.
-4. On pushes to `main` (or manual `workflow_dispatch`), publishes a new GitHub Release and deletes older releases **only after** the new release succeeds, keeping only the latest release published.
+3. Uploads build APKs as workflow artifacts (including the Debug APK even when release signing secrets are not set).
+4. On pushes to `main` (or manual `workflow_dispatch`) when release signing secrets are enabled, publishes a new GitHub Release and deletes older releases **only after** the new release succeeds, keeping only the latest release published.
 
 ---
 
