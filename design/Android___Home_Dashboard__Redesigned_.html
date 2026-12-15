@@ -1,0 +1,424 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Universal Viewer — Home Dashboard (Redesigned)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="decf97fd75761ae2===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'golden-emerald': '#065F46',
+        'golden-emerald-gold': '#B45309',
+        'midnight-emerald': '#064E3B',
+        'navy-night': '#0F172A',
+        'glacier-white': '#E2E8F0',
+        'garden-green': '#15803D',
+        'clear-sky-blue': '#0369A1',
+        'light-primary': '#00376F',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#1E4E8C',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#505F79',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#D6E3FF',
+        'light-on-secondary-container': '#0C1C33',
+        'light-tertiary': '#582C00',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDCC3',
+        'light-on-tertiary-container': '#2F1500',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#410002',
+        'light-background': '#F9F9FF',
+        'light-on-background': '#1A1C20',
+        'light-surface': '#F9F9FF',
+        'light-surface-dim': '#D9D9DF',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F3F9',
+        'light-surface-container': '#EDEDF3',
+        'light-surface-container-high': '#E8E8EE',
+        'light-surface-container-highest': '#E2E2E8',
+        'light-on-surface': '#1A1C20',
+        'light-surface-variant': '#DFE2EE',
+        'light-on-surface-variant': '#434750',
+        'light-outline': '#70737D',
+        'light-outline-variant': '#C3C6D2',
+        'light-inverse-surface': '#2F3035',
+        'light-inverse-on-surface': '#F0F0F6',
+        'light-inverse-primary': '#A8C8FF',
+        'light-fidelity-full': '#146C2E',
+        'light-on-fidelity-full': '#FFFFFF',
+        'light-fidelity-full-container': '#D7F5DD',
+        'light-on-fidelity-full-container': '#073814',
+        'light-fidelity-partial': '#8A4B00',
+        'light-on-fidelity-partial': '#FFFFFF',
+        'light-fidelity-partial-container': '#FFECD6',
+        'light-on-fidelity-partial-container': '#3D1F00',
+        'light-fidelity-basic': '#335485',
+        'light-on-fidelity-basic': '#FFFFFF',
+        'light-fidelity-basic-container': '#DCE7FA',
+        'light-on-fidelity-basic-container': '#0E2444',
+        'light-fidelity-unsupported': '#BA1A1A',
+        'light-on-fidelity-unsupported': '#FFFFFF',
+        'light-fidelity-unsupported-container': '#FFDAD6',
+        'light-on-fidelity-unsupported-container': '#410002',
+        'dark-primary': '#A8C8FF',
+        'dark-on-primary': '#003062',
+        'dark-primary-container': '#1E4E8C',
+        'dark-on-primary-container': '#FFFFFF',
+        'dark-secondary': '#B8C7E5',
+        'dark-on-secondary': '#223149',
+        'dark-secondary-container': '#3B4963',
+        'dark-on-secondary-container': '#ECF0FF',
+        'dark-tertiary': '#FFB77E',
+        'dark-on-tertiary': '#4D2600',
+        'dark-tertiary-container': '#6E3900',
+        'dark-on-tertiary-container': '#FFDCC3',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111317',
+        'dark-on-background': '#E2E2E8',
+        'dark-surface': '#111317',
+        'dark-surface-dim': '#111317',
+        'dark-surface-bright': '#37393E',
+        'dark-surface-container-lowest': '#0C0E12',
+        'dark-surface-container-low': '#1A1C20',
+        'dark-surface-container': '#1E2024',
+        'dark-surface-container-high': '#282A2E',
+        'dark-surface-container-highest': '#333539',
+        'dark-on-surface': '#E2E2E8',
+        'dark-surface-variant': '#434750',
+        'dark-on-surface-variant': '#C3C6D2',
+        'dark-outline': '#8D919B',
+        'dark-outline-variant': '#434750',
+        'dark-inverse-surface': '#E2E2E8',
+        'dark-inverse-on-surface': '#2F3035',
+        'dark-inverse-primary': '#1E4E8C',
+        'dark-fidelity-full': '#7AD991',
+        'dark-on-fidelity-full': '#003915',
+        'dark-fidelity-full-container': '#0D4E20',
+        'dark-on-fidelity-full-container': '#D7F5DD',
+        'dark-fidelity-partial': '#FFB870',
+        'dark-on-fidelity-partial': '#4A2500',
+        'dark-fidelity-partial-container': '#6B3800',
+        'dark-on-fidelity-partial-container': '#FFECD6',
+        'dark-fidelity-basic': '#A8C8FF',
+        'dark-on-fidelity-basic': '#003062',
+        'dark-fidelity-basic-container': '#1E3A63',
+        'dark-on-fidelity-basic-container': '#DCE7FA',
+        'dark-fidelity-unsupported': '#FFB4AB',
+        'dark-on-fidelity-unsupported': '#690005',
+        'dark-fidelity-unsupported-container': '#93000A',
+        'dark-on-fidelity-unsupported-container': '#FFDAD6',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '28px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Red+Hat+Text:wght@500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    [data-glass-surface="true"] { box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.7), 0 4px 16px -4px rgba(15, 23, 42, 0.08); }
+    .dark [data-glass-surface="true"] { box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12), 0 4px 16px -4px rgba(0, 0, 0, 0.35); }
+  </style>
+</head>
+<body class="bg-light-background dark:bg-dark-background text-light-on-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col bg-light-background dark:bg-dark-background pb-24">
+
+    <!-- Liquid Glass Header -->
+    <header data-glass-surface="true" class="sticky top-0 z-20 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 border-b border-light-outline-variant/70 dark:border-dark-outline-variant/70 px-page-margin py-gutter-md flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm">
+        <div class="w-9 h-9 rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">layers</span>
+        </div>
+        <div class="flex flex-col">
+          <h1 class="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface leading-none" data-design-text-token="title-lg">Universal Viewer</h1>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="mono-sm">68.4 GB FREE · LOCAL</span>
+        </div>
+      </div>
+
+      <div data-glass-primitive="GlassButtonGroup" class="flex items-center gap-gutter-xs">
+        <button id="home-theme-toggle" data-glass-primitive="GlassButton" type="button" aria-label="Toggle light or dark theme" class="inline-flex items-center justify-center w-[40px] h-[40px] rounded text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container/70 dark:hover:bg-dark-surface-container-high/70 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]">contrast</span>
+        </button>
+        <button data-glass-primitive="GlassButton" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Open Android file picker" class="inline-flex items-center justify-center w-[44px] h-[44px] rounded text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container/70 dark:hover:bg-dark-surface-container-high/70 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]">note_add</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 px-page-margin py-gutter-lg flex flex-col gap-section">
+
+      <!-- GlassSearch + Quick Browse GlassButton -->
+      <section class="flex items-center gap-gutter-sm" aria-label="Search and browse">
+        <form data-glass-primitive="GlassSearch" data-glass-surface="true" data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" class="flex-1 flex items-center min-h-[44px] px-gutter-md rounded-xl bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 focus-within:border-light-primary dark:focus-within:border-dark-primary">
+          <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-gutter-sm shrink-0" aria-hidden="true">search</span>
+          <input id="home-v2-search" type="search" aria-label="Search local files" placeholder="Search files, extensions..." class="w-full bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:ring-0">
+        </form>
+        <button data-glass-primitive="GlassButton" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-md rounded-xl bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shrink-0">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder_open</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Browse</span>
+        </button>
+      </section>
+
+      <!-- Hero Quick-Resume GlassCard -->
+      <section aria-labelledby="resume-heading" class="flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <h2 id="resume-heading" class="font-title text-title-sm text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase tracking-wider" data-design-text-token="title-sm">Continue Viewing</h2>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">14m ago</span>
+        </div>
+
+        <div data-glass-primitive="GlassCard" data-glass-surface="true" class="p-gutter-lg rounded-xl border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 flex flex-col gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <div class="w-11 h-11 rounded bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">picture_as_pdf</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <span class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="title-md">Architecture_Spec_v3.pdf</span>
+                <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="mono-sm">Page 3 of 24 · 4.2 MB</span>
+              </div>
+            </div>
+            <span data-glass-primitive="GlassBadge" data-component-id="badge-fidelity-full" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-light-fidelity-full-container dark:bg-dark-fidelity-full-container text-light-on-fidelity-full-container dark:text-dark-on-fidelity-full-container shrink-0">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Full Fidelity</span>
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between pt-gutter-sm border-t border-light-outline-variant/50 dark:border-dark-outline-variant/50">
+            <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Local cache ready · 60 FPS</span>
+            <button data-glass-primitive="GlassButton" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary">
+              <span class="font-label text-label-md" data-design-text-token="label-md">Resume</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Horizontal Format Shortcut GlassCards (All 9 Categories) -->
+      <section aria-labelledby="formats-heading" class="flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <h2 id="formats-heading" class="font-title text-title-sm text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase tracking-wider" data-design-text-token="title-sm">Format Categories</h2>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">9 TYPES</span>
+        </div>
+
+        <div class="flex items-stretch gap-gutter-sm overflow-x-auto pb-gutter-xs">
+          <a href="#documents" data-glass-primitive="GlassCard" data-glass-surface="true" class="min-w-[104px] p-gutter-md rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 flex flex-col gap-gutter-xs shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">description</span>
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">Documents</span>
+            <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">42</span>
+          </a>
+          <a href="#pdfs" data-glass-primitive="GlassCard" data-glass-surface="true" class="min-w-[104px] p-gutter-md rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 flex flex-col gap-gutter-xs shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">picture_as_pdf</span>
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">PDFs</span>
+            <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">19</span>
+          </a>
+          <a href="#slides" data-glass-primitive="GlassCard" data-glass-surface="true" class="min-w-[104px] p-gutter-md rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 flex flex-col gap-gutter-xs shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">slideshow</span>
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">Slides</span>
+            <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">7</span>
+          </a>
+          <a href="#sheets" data-glass-primitive="GlassCard" data-glass-surface="true" class="min-w-[104px] p-gutter-md rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 flex flex-col gap-gutter-xs shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">table_chart</span>
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">Sheets</span>
+            <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">14</span>
+          </a>
+          <a href="#images" data-glass-primitive="GlassCard" data-glass-surface="true" class="min-w-[104px] p-gutter-md rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 flex flex-col gap-gutter-xs shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">image</span>
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">Images</span>
+            <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">318</span>
+          </a>
+          <a href="#videos" data-glass-primitive="GlassCard" data-glass-surface="true" class="min-w-[104px] p-gutter-md rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 flex flex-col gap-gutter-xs shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">movie</span>
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">Videos</span>
+            <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">24</span>
+          </a>
+          <a href="#audio" data-glass-primitive="GlassCard" data-glass-surface="true" class="min-w-[104px] p-gutter-md rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 flex flex-col gap-gutter-xs shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">audio_file</span>
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">Audio</span>
+            <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">16</span>
+          </a>
+          <a href="#ebooks" data-glass-primitive="GlassCard" data-glass-surface="true" class="min-w-[104px] p-gutter-md rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 flex flex-col gap-gutter-xs shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">menu_book</span>
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">E-books</span>
+            <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">9</span>
+          </a>
+          <a href="#other" data-glass-primitive="GlassCard" data-glass-surface="true" class="min-w-[104px] p-gutter-md rounded border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85 flex flex-col gap-gutter-xs shrink-0">
+            <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">code</span>
+            <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">Other</span>
+            <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">11</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Pinned Favourites & Recent Files GlassCard -->
+      <section aria-labelledby="recent-heading" class="flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <h2 id="recent-heading" class="font-title text-title-sm text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase tracking-wider" data-design-text-token="title-sm">Pinned &amp; Recent</h2>
+          <a href="#recent" class="font-label text-label-md text-light-primary dark:text-dark-primary" data-design-text-token="label-md">All recent</a>
+        </div>
+
+        <ul data-glass-primitive="GlassCard" data-glass-surface="true" data-component-id="list-trailing-action" data-component-type="list" data-component-variant="with-trailing-action" class="divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60 rounded-xl border border-light-outline-variant/70 dark:border-dark-outline-variant/70 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/85">
+          <li class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md min-h-[56px]">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <div class="w-9 h-9 rounded-sm bg-light-surface-container dark:bg-dark-surface-container-high flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">photo_camera</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <span class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="body-md">IMG_4821.HEIC</span>
+                <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="mono-sm">LIVE · 3.8 MB · 2h ago</span>
+              </div>
+            </div>
+            <span data-glass-primitive="GlassBadge" data-component-id="badge-fidelity-full" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-light-fidelity-full-container dark:bg-dark-fidelity-full-container text-light-on-fidelity-full-container dark:text-dark-on-fidelity-full-container shrink-0">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Full Fidelity</span>
+            </span>
+          </li>
+
+          <li class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md min-h-[56px]">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <div class="w-9 h-9 rounded-sm bg-light-surface-container dark:bg-dark-surface-container-high flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">table_chart</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <span class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="body-md">Q4_Budget_Model.xlsx</span>
+                <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="mono-sm">XLSX · 1.4 MB · Pinned</span>
+              </div>
+            </div>
+            <span data-glass-primitive="GlassBadge" data-component-id="badge-fidelity-partial" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-light-fidelity-partial-container dark:bg-dark-fidelity-partial-container text-light-on-fidelity-partial-container dark:text-dark-on-fidelity-partial-container shrink-0">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">warning</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Partial Fidelity</span>
+            </span>
+          </li>
+
+          <li class="px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md min-h-[56px]">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <div class="w-9 h-9 rounded-sm bg-light-surface-container dark:bg-dark-surface-container-high flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">draw</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <span class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface truncate" data-design-text-token="body-md">Brand_Lockup_Master.psd</span>
+                <span class="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="mono-sm">PSD · 28.6 MB · Dec 11</span>
+              </div>
+            </div>
+            <span data-glass-primitive="GlassBadge" data-component-id="badge-fidelity-basic" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-light-fidelity-basic-container dark:bg-dark-fidelity-basic-container text-light-on-fidelity-basic-container dark:text-dark-on-fidelity-basic-container shrink-0">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">visibility</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Basic Preview</span>
+            </span>
+          </li>
+        </ul>
+      </section>
+
+    </main>
+
+    <!-- Android Floating Liquid Glass Bottom Navigation (GlassTabs) -->
+    <nav aria-label="Primary navigation" data-glass-primitive="GlassTabs" data-glass-surface="true" class="fixed bottom-3 left-4 right-4 z-30 rounded-xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/90 border border-light-outline-variant/70 dark:border-dark-outline-variant/70">
+      <ul class="grid grid-cols-4 h-16 max-w-md mx-auto">
+        <li>
+          <a href="#home" aria-current="page" class="h-full flex flex-col items-center justify-center gap-gutter-xs text-light-primary dark:text-dark-primary">
+            <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Home</span>
+          </a>
+        </li>
+        <li>
+          <a href="#browse" class="h-full flex flex-col items-center justify-center gap-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface">
+            <span class="material-symbols-outlined text-[22px]" aria-hidden="true">folder_open</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Browse</span>
+          </a>
+        </li>
+        <li>
+          <a href="#recent" class="h-full flex flex-col items-center justify-center gap-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface">
+            <span class="material-symbols-outlined text-[22px]" aria-hidden="true">schedule</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Recent</span>
+          </a>
+        </li>
+        <li>
+          <a href="#settings" class="h-full flex flex-col items-center justify-center gap-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface">
+            <span class="material-symbols-outlined text-[22px]" aria-hidden="true">settings</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Settings</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+
+  </div>
+  <script>
+    (function () {
+      var btn = document.getElementById('home-theme-toggle');
+      if (btn) {
+        btn.addEventListener('click', function () {
+          document.documentElement.classList.toggle('dark');
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

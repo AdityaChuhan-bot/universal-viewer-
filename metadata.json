@@ -1,0 +1,6 @@
+{
+  "name": "Universal Viewer",
+  "description": "Local-first universal file browser and viewer for PDFs, Live Photos, spreadsheets, presentations, and media with Liquid Glass styling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

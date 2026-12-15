@@ -1,0 +1,552 @@
+package com.example.pdf
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.LoadParams
+import android.graphics.pdf.PdfRenderer
+import android.graphics.pdf.PdfRendererPreV
+import android.graphics.pdf.RenderParams
+import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.os.ext.SdkExtensions
+import androidx.annotation.RequiresApi
+import androidx.annotation.RequiresExtension
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Pure-Kotlin progressive window calculator for multi-page PDF rendering.
+ * Keeps only the visible page(s) and immediate neighbors (n-1, n+1) resident in memory,
+ * capped at [maxResident] pages even when zoomed out.
+ */
+object ProgressivePageWindow {
+
+    fun computeKeepPages(
+        firstVisible: Int,
+        lastVisible: Int,
+        totalPages: Int,
+        neighborRadius: Int = 1,
+        maxResident: Int = 5,
+    ): Set<Int> {
+        if (totalPages <= 0) return emptySet()
+        val safeFirst = firstVisible.coerceIn(0, totalPages - 1)
+        val safeLast = lastVisible.coerceIn(safeFirst, totalPages - 1)
+
+        val rawStart = (safeFirst - neighborRadius).coerceAtLeast(0)
+        val rawEnd = (safeLast + neighborRadius).coerceAtMost(totalPages - 1)
+        val candidates = (rawStart..rawEnd).toList()
+
+        if (candidates.size <= maxResident) {
+            return candidates.toSet()
+        }
+
+        val center = (safeFirst + safeLast) / 2.0
+        return candidates
+            .sortedWith(compareBy<Int> { abs(it - center) }.thenBy { it })
+            .take(maxResident)
+            .toSet()
+    }
+
+    fun computeEvictions(
+        cachedPages: Set<Int>,
+        keepPages: Set<Int>,
+    ): Set<Int> {
+        return cachedPages - keepPages
+    }
+
+    fun orderedRenderQueue(
+        firstVisible: Int,
+        lastVisible: Int,
+        keepPages: Set<Int>,
+        alreadyCached: Set<Int>,
+    ): List<Int> {
+        val center = (firstVisible + lastVisible) / 2.0
+        return keepPages
+            .filter { it !in alreadyCached }
+            .sortedWith(
+                compareBy<Int> { page ->
+                    when {
+                        page in firstVisible..lastVisible -> 0
+                        page > lastVisible -> 1 // prefetch forward neighbor before backward
+                        else -> 2
+                    }
+                }.thenBy { abs(it - center) },
+            )
+    }
+}
+
+sealed interface PdfOpenStatus {
+    data object Loading : PdfOpenStatus
+    data object Ready : PdfOpenStatus
+    data class PasswordRequired(
+        val isSubmitting: Boolean = false,
+        val errorMessage: String? = null,
+        val supportsNativeUnlock: Boolean = true,
+    ) : PdfOpenStatus
+    data class Error(val message: String) : PdfOpenStatus
+}
+
+/**
+ * Pure-Kotlin helper that maps PdfRenderer open failures into [PdfOpenStatus].
+ * Note: Android's PdfRenderer throws SecurityException for missing/wrong passwords
+ * (and unsupported security handlers), whereas corrupt/unreadable PDFs throw IOException.
+ */
+object PdfOpenFailureClassifier {
+    fun classifyRendererFailure(
+        throwable: Throwable,
+        attemptedPassword: Boolean,
+        supportsNativeUnlock: Boolean,
+    ): PdfOpenStatus {
+        return when (throwable) {
+            is SecurityException -> {
+                val inlineError = when {
+                    !supportsNativeUnlock ->
+                        "This Android version does not support unlocking password-protected PDFs natively (requires Android 11+ with PDF extension or Android 15+)."
+                    attemptedPassword ->
+                        "Incorrect password. Please try again."
+                    else -> null
+                }
+                PdfOpenStatus.PasswordRequired(
+                    isSubmitting = false,
+                    errorMessage = inlineError,
+                    supportsNativeUnlock = supportsNativeUnlock,
+                )
+            }
+            is IOException -> PdfOpenStatus.Error(
+                throwable.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Corrupted or unreadable PDF document.",
+            )
+            else -> PdfOpenStatus.Error(
+                throwable.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Unsupported or corrupted PDF document.",
+            )
+        }
+    }
+}
+
+data class RenderedPageEntry(
+    val bitmap: Bitmap,
+    val renderWidthPx: Int,
+)
+
+data class PdfSessionState(
+    val status: PdfOpenStatus = PdfOpenStatus.Loading,
+    val pageCount: Int = 0,
+    val defaultAspectRatio: Float = 612f / 792f,
+    val pageAspectRatios: Map<Int, Float> = emptyMap(),
+    val bitmaps: Map<Int, RenderedPageEntry> = emptyMap(),
+    val lastRenderMs: Long = 0L,
+    val totalRenders: Int = 0,
+    val isClosed: Boolean = false,
+) {
+    val isLoading: Boolean
+        get() = status is PdfOpenStatus.Loading
+
+    val isReady: Boolean
+        get() = status is PdfOpenStatus.Ready
+
+    val passwordPrompt: PdfOpenStatus.PasswordRequired?
+        get() = status as? PdfOpenStatus.PasswordRequired
+
+    val errorMessage: String?
+        get() = (status as? PdfOpenStatus.Error)?.message
+
+    val cachedPageNumbersOneBased: List<Int>
+        get() = bitmaps.keys.map { it + 1 }.sorted()
+
+    val cachedMemoryBytes: Long
+        get() = bitmaps.values.sumOf { it.bitmap.allocationByteCount.toLong() }
+}
+
+private interface NativePdfBackend {
+    val pageCount: Int
+    fun readPageAspectRatio(pageIndex: Int): Float
+    fun renderPage(pageIndex: Int, targetWidthPx: Int): Pair<Bitmap, Float>
+    fun close()
+}
+
+private class StandardPdfRendererBackend(
+    private val renderer: PdfRenderer,
+) : NativePdfBackend {
+    override val pageCount: Int
+        get() = renderer.pageCount
+
+    override fun readPageAspectRatio(pageIndex: Int): Float {
+        return renderer.openPage(pageIndex).use { page ->
+            if (page.height > 0) (page.width.toFloat() / page.height.toFloat()).coerceIn(0.45f, 2.2f)
+            else 612f / 792f
+        }
+    }
+
+    override fun renderPage(pageIndex: Int, targetWidthPx: Int): Pair<Bitmap, Float> {
+        return renderer.openPage(pageIndex).use { page ->
+            val ratio = if (page.height > 0) {
+                (page.width.toFloat() / page.height.toFloat()).coerceIn(0.45f, 2.2f)
+            } else {
+                612f / 792f
+            }
+            val renderH = (targetWidthPx / ratio).roundToInt().coerceIn(320, 3072)
+            val bitmap = Bitmap.createBitmap(targetWidthPx, renderH, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bitmap to ratio
+        }
+    }
+
+    override fun close() {
+        renderer.close()
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.R)
+@RequiresExtension(extension = Build.VERSION_CODES.S, version = 13)
+private class PreVPdfRendererBackend(
+    private val renderer: PdfRendererPreV,
+) : NativePdfBackend {
+    override val pageCount: Int
+        get() = renderer.pageCount
+
+    override fun readPageAspectRatio(pageIndex: Int): Float {
+        return renderer.openPage(pageIndex).use { page ->
+            if (page.height > 0) (page.width.toFloat() / page.height.toFloat()).coerceIn(0.45f, 2.2f)
+            else 612f / 792f
+        }
+    }
+
+    override fun renderPage(pageIndex: Int, targetWidthPx: Int): Pair<Bitmap, Float> {
+        return renderer.openPage(pageIndex).use { page ->
+            val ratio = if (page.height > 0) {
+                (page.width.toFloat() / page.height.toFloat()).coerceIn(0.45f, 2.2f)
+            } else {
+                612f / 792f
+            }
+            val renderH = (targetWidthPx / ratio).roundToInt().coerceIn(320, 3072)
+            val bitmap = Bitmap.createBitmap(targetWidthPx, renderH, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            val renderParams = RenderParams.Builder(RenderParams.RENDER_MODE_FOR_DISPLAY).build()
+            page.render(bitmap, null, null, renderParams)
+            bitmap to ratio
+        }
+    }
+
+    override fun close() {
+        renderer.close()
+    }
+}
+
+/**
+ * Thread-safe native [PdfRenderer] session with progressive n±1 window rasterization,
+ * native password-protected PDF unlocking via [LoadParams], and deterministic cleanup on [close].
+ */
+class PdfDocumentSession(
+    private val context: Context,
+    private val uriString: String?,
+    private val localFilePath: String?,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val renderMutex = Mutex()
+
+    private var fileDescriptor: ParcelFileDescriptor? = null
+    private var backend: NativePdfBackend? = null
+    private var currentWindowJob: Job? = null
+
+    private val _state = MutableStateFlow(PdfSessionState())
+    val state: StateFlow<PdfSessionState> = _state.asStateFlow()
+
+    private fun supportsNativePasswordUnlock(): Boolean {
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> true
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13
+            else -> false
+        }
+    }
+
+    private suspend fun openParcelFileDescriptor(): ParcelFileDescriptor {
+        return when {
+            uriString != null -> context.contentResolver.openFileDescriptor(Uri.parse(uriString), "r")
+            localFilePath != null -> {
+                val file = File(localFilePath)
+                if (file.exists()) {
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                } else {
+                    val generated = SamplePdfGenerator.ensureArchitectureSpecPdf(context)
+                    ParcelFileDescriptor.open(generated, ParcelFileDescriptor.MODE_READ_ONLY)
+                }
+            }
+            else -> {
+                val generated = SamplePdfGenerator.ensureArchitectureSpecPdf(context)
+                ParcelFileDescriptor.open(generated, ParcelFileDescriptor.MODE_READ_ONLY)
+            }
+        } ?: throw IOException("Could not open PDF file descriptor.")
+    }
+
+    private fun createNativeBackend(
+        pfd: ParcelFileDescriptor,
+        password: String?,
+    ): NativePdfBackend {
+        if (password == null) {
+            return StandardPdfRendererBackend(PdfRenderer(pfd))
+        }
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> {
+                val loadParams = LoadParams.Builder().setPassword(password).build()
+                StandardPdfRendererBackend(PdfRenderer(pfd, loadParams))
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13 -> {
+                val loadParams = LoadParams.Builder().setPassword(password).build()
+                PreVPdfRendererBackend(PdfRendererPreV(pfd, loadParams))
+            }
+            else -> throw SecurityException("Native PDF password unlock requires Android 11+ (SDK ext 13) or Android 15+.")
+        }
+    }
+
+    suspend fun open(password: String? = null) = withContext(Dispatchers.IO) {
+        val supportsUnlock = supportsNativePasswordUnlock()
+        if (password != null) {
+            _state.update { current ->
+                if (current.isClosed) current
+                else current.copy(
+                    status = PdfOpenStatus.PasswordRequired(
+                        isSubmitting = true,
+                        errorMessage = null,
+                        supportsNativeUnlock = supportsUnlock,
+                    ),
+                )
+            }
+        }
+
+        renderMutex.withLock {
+            if (_state.value.isClosed) return@withLock
+
+            // Close any previous descriptor/backend before attempting open/retry
+            releaseHandlesLocked()
+
+            // Isolate FD open from PdfRenderer so SAF URI permission SecurityExceptions
+            // are not misclassified as password-protected PDF prompts.
+            val pfd = try {
+                openParcelFileDescriptor()
+            } catch (e: SecurityException) {
+                _state.value = PdfSessionState(
+                    status = PdfOpenStatus.Error(
+                        "Storage permission for this PDF is no longer granted. Re-open it from the file browser.",
+                    ),
+                )
+                return@withLock
+            } catch (e: Exception) {
+                _state.value = PdfSessionState(
+                    status = PdfOpenStatus.Error(
+                        e.localizedMessage?.takeIf { it.isNotBlank() }
+                            ?: "Unable to access PDF file.",
+                    ),
+                )
+                return@withLock
+            }
+
+            try {
+                val nativeBackend = createNativeBackend(pfd, password)
+                val count = nativeBackend.pageCount
+                if (count <= 0) {
+                    nativeBackend.close()
+                    pfd.close()
+                    throw IOException("PDF contains 0 pages.")
+                }
+
+                // Measure page 0 ratio cleanly without rasterizing any bitmap
+                val firstRatio = nativeBackend.readPageAspectRatio(0)
+
+                fileDescriptor = pfd
+                backend = nativeBackend
+
+                _state.value = PdfSessionState(
+                    status = PdfOpenStatus.Ready,
+                    pageCount = count,
+                    defaultAspectRatio = firstRatio,
+                    pageAspectRatios = mapOf(0 to firstRatio),
+                )
+            } catch (e: Throwable) {
+                try {
+                    pfd.close()
+                } catch (_: Exception) {
+                }
+                val failureStatus = PdfOpenFailureClassifier.classifyRendererFailure(
+                    throwable = e,
+                    attemptedPassword = password != null,
+                    supportsNativeUnlock = supportsUnlock,
+                )
+                _state.value = PdfSessionState(status = failureStatus)
+            }
+        }
+    }
+
+    fun unlockWithPassword(password: String) {
+        if (_state.value.isClosed) return
+        scope.launch {
+            open(password = password)
+        }
+    }
+
+    fun clearPasswordError() {
+        _state.update { current ->
+            val prompt = current.status as? PdfOpenStatus.PasswordRequired ?: return@update current
+            if (prompt.errorMessage == null) current
+            else current.copy(status = prompt.copy(errorMessage = null))
+        }
+    }
+
+    /**
+     * Updates the active visible range, evicts any out-of-window bitmaps immediately,
+     * and rasterizes only missing/stale pages inside the n±1 window.
+     */
+    fun updateVisibleWindow(
+        firstVisible: Int,
+        lastVisible: Int,
+        viewportWidthPx: Int,
+        zoomScale: Float,
+    ) {
+        val currentState = _state.value
+        if (currentState.isClosed || !currentState.isReady || currentState.pageCount <= 0) return
+
+        // Quantize render width so smooth pinch gestures don't thrash bitmap allocations
+        val zoomTier = when {
+            zoomScale >= 1.85f -> 2.0f
+            zoomScale >= 1.35f -> 1.5f
+            else -> 1.0f
+        }
+        val targetWidth = (viewportWidthPx.coerceIn(480, 1440) * zoomTier)
+            .roundToInt()
+            .coerceIn(540, 2048)
+
+        val keepPages = ProgressivePageWindow.computeKeepPages(
+            firstVisible = firstVisible,
+            lastVisible = lastVisible,
+            totalPages = currentState.pageCount,
+            neighborRadius = 1,
+            maxResident = 5,
+        )
+
+        // Immediately evict out-of-window bitmaps from state
+        val evictions = ProgressivePageWindow.computeEvictions(currentState.bitmaps.keys, keepPages)
+        if (evictions.isNotEmpty()) {
+            _state.update { s ->
+                s.copy(bitmaps = s.bitmaps.filterKeys { it in keepPages })
+            }
+        }
+
+        val freshCached = _state.value.bitmaps
+            .filterValues { abs(it.renderWidthPx - targetWidth) <= 64 }
+            .keys
+
+        val queue = ProgressivePageWindow.orderedRenderQueue(
+            firstVisible = firstVisible,
+            lastVisible = lastVisible,
+            keepPages = keepPages,
+            alreadyCached = freshCached,
+        )
+        if (queue.isEmpty()) return
+
+        currentWindowJob?.cancel()
+        currentWindowJob = scope.launch {
+            for (pageIndex in queue) {
+                if (_state.value.isClosed) break
+                renderSinglePage(pageIndex, targetWidth, keepPages)
+            }
+        }
+    }
+
+    private suspend fun renderSinglePage(
+        pageIndex: Int,
+        targetWidthPx: Int,
+        keepPages: Set<Int>,
+    ) {
+        renderMutex.withLock {
+            val activeBackend = backend ?: return
+            if (_state.value.isClosed || pageIndex !in 0 until activeBackend.pageCount) return
+            if (pageIndex !in keepPages) return
+
+            val existing = _state.value.bitmaps[pageIndex]
+            if (existing != null && abs(existing.renderWidthPx - targetWidthPx) <= 64) return
+
+            val startMs = SystemClock.elapsedRealtime()
+            try {
+                val (bitmap, ratio) = activeBackend.renderPage(pageIndex, targetWidthPx)
+                val renderW = targetWidthPx
+
+                val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+
+                _state.update { s ->
+                    if (s.isClosed) {
+                        bitmap.recycle()
+                        s
+                    } else {
+                        val updatedBitmaps = s.bitmaps
+                            .filterKeys { it in keepPages }
+                            .toMutableMap()
+                        updatedBitmaps[pageIndex] = RenderedPageEntry(bitmap, renderW)
+                        s.copy(
+                            bitmaps = updatedBitmaps,
+                            pageAspectRatios = s.pageAspectRatios + (pageIndex to ratio),
+                            lastRenderMs = elapsed,
+                            totalRenders = s.totalRenders + 1,
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                // Skip individual transient page errors without tearing down the session
+            }
+        }
+    }
+
+    private fun releaseHandlesLocked() {
+        try {
+            backend?.close()
+        } catch (_: Exception) {
+        }
+        try {
+            fileDescriptor?.close()
+        } catch (_: Exception) {
+        }
+        backend = null
+        fileDescriptor = null
+    }
+
+    /**
+     * Releases all cached page bitmaps, closes the native renderer, and closes [ParcelFileDescriptor].
+     */
+    fun close() {
+        currentWindowJob?.cancel()
+        // Clear state references immediately so Compose stops drawing bitmaps
+        _state.update {
+            it.copy(
+                bitmaps = emptyMap(),
+                isClosed = true,
+            )
+        }
+        scope.launch {
+            renderMutex.withLock {
+                releaseHandlesLocked()
+            }
+            scope.cancel()
+        }
+    }
+}
+
