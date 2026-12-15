@@ -3,6 +3,9 @@ package com.example.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.provider.DocumentsContract
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -96,6 +99,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _toaster = MutableStateFlow<Pair<String, String>?>(null)
 
     private val freeStorageLabel = FileRepository.getAvailableStorageLabel()
+    private var updateNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastAutomaticUpdateCheckAt = 0L
+    private val automaticUpdateCheckIntervalMs = 6 * 60 * 60 * 1000L
 
     init {
         viewModelScope.launch {
@@ -123,7 +129,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // Optional one-shot GitHub release check when online & enabled (never polls)
+            // Automatically check on launch and whenever a validated internet connection
+            // becomes available. Checks are throttled to once every six hours.
+            startUpdateNetworkMonitor()
             if (prefs.checkForUpdatesEnabled) {
                 checkUpdatesIfOnline(manual = false)
             }
@@ -220,7 +228,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun startUpdateNetworkMonitor() {
+        val connectivity = getApplication<Application>()
+            .getSystemService(Application.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        if (updateNetworkCallback != null) return
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                triggerAutomaticUpdateCheck()
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                ) {
+                    triggerAutomaticUpdateCheck()
+                }
+            }
+        }
+        try {
+            connectivity.registerDefaultNetworkCallback(callback)
+            updateNetworkCallback = callback
+        } catch (_: Exception) {
+            // Update checks remain available manually if network monitoring is unavailable.
+        }
+    }
+
+    private fun triggerAutomaticUpdateCheck() {
+        viewModelScope.launch {
+            val prefs = prefsRepo.preferencesFlow.first()
+            if (prefs.checkForUpdatesEnabled &&
+                GitHubUpdateChecker.hasValidatedInternet(getApplication())
+            ) {
+                checkUpdatesIfOnline(manual = false)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        updateNetworkCallback?.let { callback ->
+            val connectivity = getApplication<Application>()
+                .getSystemService(Application.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            runCatching { connectivity?.unregisterNetworkCallback(callback) }
+        }
+        updateNetworkCallback = null
+        super.onCleared()
+    }
+
     private suspend fun checkUpdatesIfOnline(manual: Boolean) {
+        if (!manual) {
+            val now = System.currentTimeMillis()
+            if (now - lastAutomaticUpdateCheckAt < automaticUpdateCheckIntervalMs) return
+            lastAutomaticUpdateCheckAt = now
+        }
         if (manual) {
             _updateStatus.value = UpdateCheckResult.Checking
         }
