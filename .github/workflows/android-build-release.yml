@@ -43,6 +43,25 @@ jobs:
       - name: Run JVM unit tests
         run: ./gradlew :app:testDebugUnitTest --tests com.example.ExampleUnitTest --stacktrace
 
+      - name: Generate ephemeral debug keystore for CI
+        id: debug_keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair \
+              -keystore debug.keystore \
+              -storetype PKCS12 \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "created=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "created=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
@@ -98,9 +117,13 @@ jobs:
           fi
           ls -lh dist/
 
-      - name: Clean up temporary keystore
-        if: always() && steps.signing.outputs.enabled == 'true'
-        run: rm -f "${RUNNER_TEMP}/release-upload.jks"
+      - name: Clean up temporary keystores
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/release-upload.jks"
+          if [ "${{ steps.debug_keystore.outputs.created }}" = "true" ]; then
+            rm -f debug.keystore
+          fi
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
