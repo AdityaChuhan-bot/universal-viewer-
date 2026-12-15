@@ -6,15 +6,17 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.FileRepository
+import com.example.data.GitHubUpdateChecker
 import com.example.data.PreferencesRepository
+import com.example.data.UpdateCheckResult
 import com.example.data.UserPreferences
 import com.example.model.BrowserFolder
 import com.example.model.FormatCategory
 import com.example.model.SortOption
 import com.example.model.StorageVolume
 import com.example.model.ViewerFileItem
-import com.example.pdf.SamplePdfGenerator
 import com.example.ui.theme.AccentPreset
 import com.example.ui.theme.SurfaceMaterial
 import com.example.ui.theme.ThemeMode
@@ -29,52 +31,53 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 data class BrowserUiState(
-    val selectedVolume: StorageVolume = StorageVolume.INTERNAL,
+    val selectedVolume: StorageVolume = StorageVolume.SAF_FOLDERS,
     val currentFolderId: String? = null,
-    val currentFolderTitle: String = "Workspace",
+    val currentFolderTitle: String = "Mounted Folders",
     val safStack: List<BrowserFolder> = emptyList(),
     val activeSafSubfolders: List<BrowserFolder> = emptyList(),
     val activeSafFiles: List<ViewerFileItem> = emptyList(),
     val isLoadingDirectory: Boolean = false,
+    val directoryError: String? = null,
     val filterQuery: String = "",
     val selectedCategoryFilter: FormatCategory? = null,
     val sortOption: SortOption = SortOption.NAME,
-    val isGridView: Boolean = true,
+    val isGridView: Boolean = false,
 )
 
 data class UniversalUiState(
     val preferences: UserPreferences = UserPreferences(),
-    val freeStorageLabel: String = "68.4 GB FREE · LOCAL",
+    val freeStorageLabel: String = "LOCAL STORAGE",
+    val cacheSizeBytes: Long = 0L,
     val homeSearchQuery: String = "",
-    val files: List<ViewerFileItem> = FileRepository.buildInitialFiles(),
-    val folders: List<BrowserFolder> = FileRepository.initialFolders,
+    val recentFiles: List<ViewerFileItem> = emptyList(),
+    val indexedSafFiles: List<ViewerFileItem> = emptyList(),
     val safRootFolders: List<BrowserFolder> = emptyList(),
-    val recentFileOrder: List<String> = listOf(
-        "arch_spec_pdf",
-        "img_4821_heic",
-        "q4_budget_xlsx",
-        "brand_lockup_psd",
-        "product_review_pptx",
-        "designing_data_epub",
-    ),
-    val continueViewingFileId: String = "arch_spec_pdf",
     val browser: BrowserUiState = BrowserUiState(),
     val recentFilter: String = "ALL",
+    val updateStatus: UpdateCheckResult = UpdateCheckResult.Idle,
     val toasterMessage: String? = null,
     val toasterBadge: String = "LOCAL",
 ) {
-    val continueViewingFile: ViewerFileItem
-        get() = files.firstOrNull { it.id == continueViewingFileId } ?: files.first()
-
-    val orderedRecentFiles: List<ViewerFileItem>
+    val allKnownFiles: List<ViewerFileItem>
         get() {
-            val byId = files.associateBy { it.id }
-            val explicit = recentFileOrder.mapNotNull { byId[it] }
-            val remaining = files.filter { it.id !in recentFileOrder.toSet() }
-            return explicit + remaining
+            val byId = LinkedHashMap<String, ViewerFileItem>()
+            recentFiles.forEach { byId[it.id] = it }
+            indexedSafFiles.forEach { if (!byId.containsKey(it.id)) byId[it.id] = it }
+            return byId.values.toList()
+        }
+
+    val continueViewingFile: ViewerFileItem?
+        get() = recentFiles.firstOrNull { it.isSupportedRenderer && it.isAccessible }
+            ?: recentFiles.firstOrNull { it.isAccessible }
+
+    val visibleUpdateBanner: UpdateCheckResult.UpdateAvailable?
+        get() {
+            if (!preferences.checkForUpdatesEnabled) return null
+            val avail = updateStatus as? UpdateCheckResult.UpdateAvailable ?: return null
+            return if (avail.info.tagName == preferences.dismissedReleaseTag) null else avail
         }
 }
 
@@ -82,56 +85,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsRepo = PreferencesRepository(application.applicationContext)
 
-    private val _files = MutableStateFlow(FileRepository.buildInitialFiles())
-    private val _folders = MutableStateFlow(FileRepository.initialFolders)
+    private val _recentFiles = MutableStateFlow<List<ViewerFileItem>>(emptyList())
+    private val _indexedSafFiles = MutableStateFlow<List<ViewerFileItem>>(emptyList())
     private val _safRootFolders = MutableStateFlow<List<BrowserFolder>>(emptyList())
     private val _homeSearchQuery = MutableStateFlow("")
-    private val _recentOrder = MutableStateFlow(
-        listOf(
-            "arch_spec_pdf",
-            "img_4821_heic",
-            "q4_budget_xlsx",
-            "brand_lockup_psd",
-            "product_review_pptx",
-            "designing_data_epub",
-        ),
-    )
-    private val _continueViewingId = MutableStateFlow("arch_spec_pdf")
     private val _browserState = MutableStateFlow(BrowserUiState())
     private val _recentFilter = MutableStateFlow("ALL")
+    private val _cacheSizeBytes = MutableStateFlow(0L)
+    private val _updateStatus = MutableStateFlow<UpdateCheckResult>(UpdateCheckResult.Idle)
     private val _toaster = MutableStateFlow<Pair<String, String>?>(null)
 
     private val freeStorageLabel = FileRepository.getAvailableStorageLabel()
 
     init {
-        // Generate real 54-page Architecture_Spec_v3.pdf on local disk for real PdfRenderer viewing
         viewModelScope.launch {
-            val specPdf = SamplePdfGenerator.ensureArchitectureSpecPdf(getApplication())
-            val sizeBytes = specPdf.length()
-            val sizeLabel = FileRepository.formatBytes(sizeBytes)
-            _files.update { current ->
-                current.map { item ->
-                    if (item.id == "arch_spec_pdf") {
-                        item.copy(
-                            localFilePath = specPdf.absolutePath,
-                            sizeBytes = sizeBytes,
-                            sizeLabel = sizeLabel,
-                            totalPages = SamplePdfGenerator.DEFAULT_SPEC_PAGE_COUNT,
-                        )
-                    } else {
-                        item
+            refreshCacheSize()
+
+            val prefs = prefsRepo.preferencesFlow.first()
+
+            // Restore persisted recent files and verify local read accessibility without modifying files
+            if (prefs.persistedRecentFiles.isNotEmpty()) {
+                val restored = withContext(Dispatchers.IO) {
+                    val ctx = getApplication<Application>().applicationContext
+                    prefs.persistedRecentFiles.map { rec ->
+                        val provisional = FileRepository.fromPersistedRecent(rec, isAccessible = true)
+                        val accessible = FileRepository.checkFileAccessible(ctx, provisional)
+                        provisional.copy(isAccessible = accessible)
                     }
                 }
+                _recentFiles.value = restored
             }
-        }
 
-        // Restore persisted SAF folder trees across restarts
-        viewModelScope.launch {
-            val prefs = prefsRepo.preferencesFlow.first()
+            // Restore persisted SAF folder mounts across restarts
             prefs.mountedSafTreeUris.forEach { uriStr ->
                 runCatching { Uri.parse(uriStr) }.getOrNull()?.let { uri ->
                     mountSafTreeInternal(uri, openImmediately = false, persist = false)
                 }
+            }
+
+            // Optional one-shot GitHub release check when online & enabled (never polls)
+            if (prefs.checkForUpdatesEnabled) {
+                checkUpdatesIfOnline(manual = false)
             }
         }
     }
@@ -139,42 +133,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<UniversalUiState> = combine(
         prefsRepo.preferencesFlow,
         _homeSearchQuery,
-        _files,
-        _folders,
+        _recentFiles,
+        _indexedSafFiles,
         _safRootFolders,
-        _recentOrder,
-        _continueViewingId,
         _browserState,
         _recentFilter,
+        _cacheSizeBytes,
+        _updateStatus,
         _toaster,
     ) { values ->
         val prefs = values[0] as UserPreferences
         val homeQuery = values[1] as String
         @Suppress("UNCHECKED_CAST")
-        val files = values[2] as List<ViewerFileItem>
+        val recents = values[2] as List<ViewerFileItem>
         @Suppress("UNCHECKED_CAST")
-        val folders = values[3] as List<BrowserFolder>
+        val safFiles = values[3] as List<ViewerFileItem>
         @Suppress("UNCHECKED_CAST")
         val safRoots = values[4] as List<BrowserFolder>
-        @Suppress("UNCHECKED_CAST")
-        val recentOrder = values[5] as List<String>
-        val continueId = values[6] as String
-        val browser = values[7] as BrowserUiState
-        val recentFilter = values[8] as String
+        val browser = values[5] as BrowserUiState
+        val recentFilter = values[6] as String
+        val cacheBytes = values[7] as Long
+        val updateStatus = values[8] as UpdateCheckResult
         @Suppress("UNCHECKED_CAST")
         val toaster = values[9] as Pair<String, String>?
 
         UniversalUiState(
             preferences = prefs,
             freeStorageLabel = freeStorageLabel,
+            cacheSizeBytes = cacheBytes,
             homeSearchQuery = homeQuery,
-            files = files,
-            folders = folders,
+            recentFiles = recents,
+            indexedSafFiles = safFiles,
             safRootFolders = safRoots,
-            recentFileOrder = recentOrder,
-            continueViewingFileId = continueId,
             browser = browser,
             recentFilter = recentFilter,
+            updateStatus = updateStatus,
             toasterMessage = toaster?.first,
             toasterBadge = toaster?.second ?: "LOCAL",
         )
@@ -206,16 +199,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setHardwareDecode(enabled) }
     }
 
-    fun clearPreviewCache() {
-        val prevMb = uiState.value.preferences.previewCacheMb
+    fun setCheckForUpdates(enabled: Boolean) {
         viewModelScope.launch {
-            prefsRepo.clearPreviewCache()
-            val msg = if (prevMb > 0f) {
-                "Preview cache cleared · ${String.format(Locale.US, "%.1f", prevMb)} MB freed"
+            prefsRepo.setCheckForUpdates(enabled)
+            if (!enabled) {
+                _updateStatus.value = UpdateCheckResult.Idle
+            }
+        }
+    }
+
+    fun dismissUpdateBanner(tag: String) {
+        viewModelScope.launch {
+            prefsRepo.setDismissedReleaseTag(tag)
+        }
+    }
+
+    fun checkUpdatesManually() {
+        viewModelScope.launch {
+            checkUpdatesIfOnline(manual = true)
+        }
+    }
+
+    private suspend fun checkUpdatesIfOnline(manual: Boolean) {
+        if (manual) {
+            _updateStatus.value = UpdateCheckResult.Checking
+        }
+        val result = GitHubUpdateChecker.checkLatestRelease(
+            context = getApplication(),
+            installedVersion = BuildConfig.VERSION_NAME,
+        )
+        _updateStatus.value = result
+        if (manual) {
+            when (result) {
+                is UpdateCheckResult.Offline -> showToaster("Device offline — update check skipped", "OFFLINE")
+                is UpdateCheckResult.UpToDate -> showToaster("Universal Viewer v${BuildConfig.VERSION_NAME} is up to date", "GITHUB")
+                is UpdateCheckResult.UpdateAvailable -> {
+                    prefsRepo.setDismissedReleaseTag("")
+                    showToaster("Release ${result.info.tagName} available", "UPDATE")
+                }
+                is UpdateCheckResult.Failed -> showToaster(result.reason, "GITHUB")
+                else -> Unit
+            }
+        }
+    }
+
+    fun clearPreviewCache() {
+        viewModelScope.launch {
+            val freed = withContext(Dispatchers.IO) {
+                FileRepository.clearCacheDir(getApplication())
+            }
+            refreshCacheSize()
+            val msg = if (freed > 0L) {
+                "Cache cleared · ${FileRepository.formatBytes(freed)} freed"
             } else {
-                "Preview cache already empty · 0.0 MB"
+                "Cache already empty · 0 B"
             }
             showToaster(msg, "LOCAL")
+        }
+    }
+
+    private fun refreshCacheSize() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _cacheSizeBytes.value = FileRepository.computeCacheSizeBytes(getApplication())
         }
     }
 
@@ -238,14 +283,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 selectedVolume = volume,
                 currentFolderId = null,
-                currentFolderTitle = when (volume) {
-                    StorageVolume.INTERNAL -> "Workspace"
-                    StorageVolume.SD_CARD -> "SD Card"
-                    StorageVolume.SAF_FOLDERS -> "SAF Grants"
-                },
+                currentFolderTitle = volume.label,
                 safStack = emptyList(),
                 activeSafSubfolders = emptyList(),
                 activeSafFiles = emptyList(),
+                directoryError = null,
                 selectedCategoryFilter = null,
             )
         }
@@ -254,11 +296,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openCategoryInBrowser(category: FormatCategory) {
         _browserState.update {
             it.copy(
-                selectedVolume = StorageVolume.INTERNAL,
+                selectedVolume = StorageVolume.RECENTS,
                 currentFolderId = null,
                 currentFolderTitle = category.label,
                 safStack = emptyList(),
                 selectedCategoryFilter = category,
+                directoryError = null,
                 filterQuery = "",
             )
         }
@@ -268,7 +311,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _browserState.update {
             it.copy(
                 selectedCategoryFilter = null,
-                currentFolderTitle = if (it.currentFolderId == null) "Workspace" else it.currentFolderTitle,
+                currentFolderTitle = if (it.currentFolderId == null) it.selectedVolume.label else it.currentFolderTitle,
             )
         }
     }
@@ -276,14 +319,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openFolder(folder: BrowserFolder) {
         if (folder.safTreeUri != null && folder.safDocumentId != null) {
             loadSafFolder(folder, pushToStack = true)
-        } else {
-            _browserState.update {
-                it.copy(
-                    currentFolderId = folder.id,
-                    currentFolderTitle = folder.name,
-                    selectedCategoryFilter = null,
-                )
+        }
+    }
+
+    fun removeMountedFolder(folder: BrowserFolder) {
+        val treeUri = folder.safTreeUri ?: return
+        viewModelScope.launch {
+            prefsRepo.removeSafTreeUri(treeUri)
+            _safRootFolders.update { list -> list.filterNot { it.safTreeUri == treeUri } }
+            _browserState.update { state ->
+                if (state.safStack.any { it.safTreeUri == treeUri }) {
+                    state.copy(
+                        currentFolderId = null,
+                        currentFolderTitle = state.selectedVolume.label,
+                        safStack = emptyList(),
+                        activeSafSubfolders = emptyList(),
+                        activeSafFiles = emptyList(),
+                        directoryError = null,
+                    )
+                } else {
+                    state
+                }
             }
+            showToaster("Removed folder grant: ${folder.name}", "SAF")
         }
     }
 
@@ -292,20 +350,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (currentBrowser.safStack.size > 1) {
             val poppedStack = currentBrowser.safStack.dropLast(1)
             val parentFolder = poppedStack.last()
-            _browserState.update { it.copy(safStack = poppedStack) }
+            _browserState.update { it.copy(safStack = poppedStack, directoryError = null) }
             loadSafFolder(parentFolder, pushToStack = false)
         } else {
             _browserState.update {
                 it.copy(
                     currentFolderId = null,
-                    currentFolderTitle = when (it.selectedVolume) {
-                        StorageVolume.INTERNAL -> "Workspace"
-                        StorageVolume.SD_CARD -> "SD Card"
-                        StorageVolume.SAF_FOLDERS -> "SAF Grants"
-                    },
+                    currentFolderTitle = it.selectedVolume.label,
                     safStack = emptyList(),
                     activeSafSubfolders = emptyList(),
                     activeSafFiles = emptyList(),
+                    directoryError = null,
                     selectedCategoryFilter = null,
                 )
             }
@@ -325,6 +380,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     currentFolderTitle = nextStack.joinToString(" > ") { it.name },
                     safStack = nextStack,
                     isLoadingDirectory = true,
+                    directoryError = null,
                     selectedCategoryFilter = null,
                 )
             }
@@ -338,9 +394,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            // Merge real SAF files into global files state so Home search/categories/viewer lookup stay in sync
             if (listing.files.isNotEmpty()) {
-                _files.update { existing ->
+                _indexedSafFiles.update { existing ->
                     val incomingIds = listing.files.map { it.id }.toSet()
                     listing.files + existing.filterNot { it.id in incomingIds }
                 }
@@ -351,6 +406,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     activeSafSubfolders = listing.folders,
                     activeSafFiles = listing.files,
                     isLoadingDirectory = false,
+                    directoryError = if (!listing.isAccessible) {
+                        "This folder is no longer accessible or its SAF permission was revoked."
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -373,37 +433,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePin(fileId: String) {
-        _files.update { list ->
+        _recentFiles.update { list ->
             list.map { item ->
                 if (item.id == fileId) item.copy(isPinned = !item.isPinned) else item
             }
         }
+        persistRecentsAsync()
     }
 
-    fun markFileViewed(fileId: String, page: Int? = null) {
-        val file = _files.value.firstOrNull { it.id == fileId }
-        if (file?.isPdf == true) {
-            _continueViewingId.value = fileId
-        }
-        _recentOrder.update { order ->
-            listOf(fileId) + order.filterNot { it == fileId }
-        }
-        _files.update { list ->
-            list.map { item ->
-                if (item.id == fileId) {
-                    item.copy(
-                        timeAgoLabel = "Just now",
-                        lastPage = page ?: item.lastPage,
-                    )
-                } else {
-                    item
-                }
+    fun removeRecentFile(fileId: String) {
+        _recentFiles.update { list -> list.filterNot { it.id == fileId } }
+        persistRecentsAsync()
+        showToaster("Removed from recent list", "LOCAL")
+    }
+
+    fun findFileById(fileId: String): ViewerFileItem? {
+        return uiState.value.allKnownFiles.firstOrNull { it.id == fileId }
+    }
+
+    fun verifyAndMarkFileViewed(file: ViewerFileItem, onReadyToOpen: (ViewerFileItem) -> Unit) {
+        viewModelScope.launch {
+            val accessible = withContext(Dispatchers.IO) {
+                FileRepository.checkFileAccessible(getApplication(), file)
             }
+            if (!accessible) {
+                _recentFiles.update { list ->
+                    list.map { if (it.id == file.id) it.copy(isAccessible = false) else it }
+                }
+                showToaster("File moved, deleted, or permission expired", "UNAVAILABLE")
+                return@launch
+            }
+            val now = System.currentTimeMillis()
+            val updated = file.copy(
+                openedAtMillis = now,
+                timeAgoLabel = "Just now",
+                isAccessible = true,
+            )
+            upsertRecentFile(updated)
+            onReadyToOpen(updated)
         }
     }
 
-    fun updatePdfLastPage(fileId: String, page: Int, totalPages: Int) {
-        _files.update { list ->
+    fun updateDocumentProgress(fileId: String, page: Int, totalPages: Int) {
+        _recentFiles.update { list ->
             list.map { item ->
                 if (item.id == fileId) {
                     item.copy(lastPage = page, totalPages = totalPages)
@@ -412,30 +484,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        persistRecentsAsync()
     }
 
-    fun importSafDocument(uri: Uri): ViewerFileItem {
+    fun importExternalUri(uri: Uri, explicitMimeType: String? = null): ViewerFileItem {
         val context = getApplication<Application>().applicationContext
-        try {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-        } catch (_: SecurityException) {
-            // Provider does not support persistable permission
+        if (uri.scheme.equals("content", ignoreCase = true)) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (_: SecurityException) {
+                // Provider issued transient read grant (normal for Share/Open With intents)
+            }
         }
-        val item = FileRepository.fromDocumentUri(context, uri)
-        _files.update { current ->
-            listOf(item) + current.filterNot { it.id == item.id }
-        }
-        _recentOrder.update { order ->
-            listOf(item.id) + order.filterNot { it == item.id }
-        }
-        if (item.isPdf) {
-            _continueViewingId.value = item.id
-        }
-        showToaster("Opened ${item.name}", "SAF")
+        val item = FileRepository.fromDocumentUri(context, uri, explicitMimeType)
+        upsertRecentFile(item)
+        showToaster("Opened ${item.name}", "READ-ONLY")
         return item
+    }
+
+    private fun upsertRecentFile(item: ViewerFileItem) {
+        _recentFiles.update { current ->
+            val existing = current.firstOrNull { it.id == item.id }
+            val merged = item.copy(
+                isPinned = existing?.isPinned ?: item.isPinned,
+                lastPage = existing?.lastPage ?: item.lastPage,
+                totalPages = maxOf(existing?.totalPages ?: 1, item.totalPages),
+            )
+            (listOf(merged) + current.filterNot { it.id == item.id })
+                .take(PreferencesRepository.MAX_PERSISTED_RECENTS)
+        }
+        persistRecentsAsync()
+    }
+
+    private fun persistRecentsAsync() {
+        val snapshot = _recentFiles.value.map { FileRepository.toPersistedRecent(it) }
+        viewModelScope.launch {
+            prefsRepo.saveRecentFiles(snapshot)
+        }
     }
 
     fun importSafFolder(treeUri: Uri) {
@@ -456,7 +544,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
             )
         } catch (_: SecurityException) {
-            // Ignore if provider disallows persistable grant
+            // Provider did not grant persistable permission
         }
 
         val rootDocId = try {
@@ -483,18 +571,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             id = folderId,
             name = folderName,
             itemCount = listing.folders.size + listing.files.size,
-            dateLabel = "SAF Read-Only",
+            dateLabel = if (listing.isAccessible) "SAF Read-Only" else "Access Revoked",
             lastModifiedMillis = System.currentTimeMillis(),
             volume = StorageVolume.SAF_FOLDERS,
             safTreeUri = treeUri.toString(),
             safDocumentId = rootDocId,
+            isAccessible = listing.isAccessible,
         )
 
         _safRootFolders.update { current ->
             listOf(rootFolder) + current.filterNot { it.id == folderId }
         }
         if (listing.files.isNotEmpty()) {
-            _files.update { current ->
+            _indexedSafFiles.update { current ->
                 val incomingIds = listing.files.map { it.id }.toSet()
                 listing.files + current.filterNot { it.id in incomingIds }
             }
@@ -512,6 +601,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     activeSafSubfolders = listing.folders,
                     activeSafFiles = listing.files,
                     isLoadingDirectory = false,
+                    directoryError = if (!listing.isAccessible) "Could not read folder contents." else null,
                     selectedCategoryFilter = null,
                 )
             }
@@ -523,6 +613,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun categoryCount(category: FormatCategory): Int {
-        return _files.value.count { it.category == category }
+        return uiState.value.allKnownFiles.count { it.category == category }
     }
 }

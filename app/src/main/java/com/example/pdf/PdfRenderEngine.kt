@@ -285,17 +285,13 @@ class PdfDocumentSession(
             uriString != null -> context.contentResolver.openFileDescriptor(Uri.parse(uriString), "r")
             localFilePath != null -> {
                 val file = File(localFilePath)
-                if (file.exists()) {
+                if (file.exists() && file.canRead()) {
                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                 } else {
-                    val generated = SamplePdfGenerator.ensureArchitectureSpecPdf(context)
-                    ParcelFileDescriptor.open(generated, ParcelFileDescriptor.MODE_READ_ONLY)
+                    throw IOException("This PDF file was moved, deleted, or is no longer accessible.")
                 }
             }
-            else -> {
-                val generated = SamplePdfGenerator.ensureArchitectureSpecPdf(context)
-                ParcelFileDescriptor.open(generated, ParcelFileDescriptor.MODE_READ_ONLY)
-            }
+            else -> throw IOException("No valid PDF file location provided.")
         } ?: throw IOException("Could not open PDF file descriptor.")
     }
 

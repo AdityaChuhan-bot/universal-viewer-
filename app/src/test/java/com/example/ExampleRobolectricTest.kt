@@ -29,37 +29,30 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `home dashboard navigates to pdf viewer and back`() {
+    fun `home dashboard starts cleanly with zero sample files and offers real SAF actions`() {
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Architecture_Spec_v3.pdf").assertIsDisplayed()
-        composeRule.onNodeWithTag("resume_button").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("pdf_page_counter").assertIsDisplayed()
-        composeRule.onNodeWithTag("pdf_fit_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("pdf_fullscreen_toggle").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("header_back_button").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_open_file_button").assertIsDisplayed()
         composeRule.onNodeWithTag("home_browse_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_open_file_cta").assertIsDisplayed()
     }
 
     @Test
-    fun `browse and settings tabs function smoothly`() {
+    fun `browse, recent, and settings tabs function smoothly`() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_browse").performClick()
         composeRule.waitForIdle()
-
-        composeRule.onNodeWithText("Product_Review_Q4.pptx").assertIsDisplayed()
-        composeRule.onNodeWithTag("volume_tab_sd_card").performClick()
-        composeRule.waitForIdle()
         composeRule.onNodeWithTag("saf_permission_panel").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("nav_recent").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("recent_open_file_button").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Liquid Glass Preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("updates_enabled_switch").assertIsDisplayed()
         composeRule.onNodeWithTag("clear_cache_button").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("0.0 MB · 100% Local").assertIsDisplayed()
+        composeRule.onNodeWithTag("cache_size_label").assertIsDisplayed()
     }
 }

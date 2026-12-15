@@ -1,10 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +37,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
+import com.example.data.FileRepository
+import com.example.data.UpdateCheckResult
 import com.example.ui.UniversalUiState
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassHeader
@@ -52,7 +51,6 @@ import com.example.ui.theme.SurfaceMaterial
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.UniversalTheme
 import dev.chrisbanes.haze.hazeSource
-import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -61,6 +59,9 @@ fun SettingsScreen(
     onSelectAccentPreset: (AccentPreset) -> Unit,
     onSelectSurfaceMaterial: (SurfaceMaterial) -> Unit,
     onToggleHardwareDecode: (Boolean) -> Unit,
+    onToggleCheckForUpdates: (Boolean) -> Unit,
+    onCheckUpdatesNow: () -> Unit,
+    onOpenReleaseUrl: (String) -> Unit,
     onClearCache: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -171,7 +172,6 @@ fun SettingsScreen(
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            // Theme Mode
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -201,7 +201,6 @@ fun SettingsScreen(
 
                             HorizontalDivider(color = extras.outlineVariant.copy(alpha = 0.6f))
 
-                            // Colour Theme Preset
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -285,7 +284,6 @@ fun SettingsScreen(
 
                             HorizontalDivider(color = extras.outlineVariant.copy(alpha = 0.6f))
 
-                            // Surface Material (dynamically tunes Haze blur radius & noise)
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -317,7 +315,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Storage & Privacy
+            // Storage & Privacy (100% real cacheDir stats)
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -345,7 +343,7 @@ fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = "Native GPU Haze & PdfRenderer",
+                                        text = "Native GPU Haze, PdfRenderer & Media3",
                                         style = MonoSmallStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -366,19 +364,15 @@ fun SettingsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Preview Cache",
+                                        text = "Local App Cache",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    val cacheLabel = String.format(
-                                        Locale.US,
-                                        "%.1f MB · 100%% Local",
-                                        prefs.previewCacheMb,
-                                    )
                                     Text(
-                                        text = cacheLabel,
+                                        text = "${FileRepository.formatBytes(uiState.cacheSizeBytes)} · 100% Local",
                                         style = MonoSmallStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("cache_size_label"),
                                     )
                                 }
                                 OutlinedButton(
@@ -400,17 +394,135 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            // Optional GitHub Releases Update Check
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "UPDATES · GITHUB RELEASES",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    GlassCard(shape = RoundedCornerShape(20.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Check for GitHub Updates",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Optional · Only when online · No auto-install",
+                                        style = MonoSmallStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = prefs.checkForUpdatesEnabled,
+                                    onCheckedChange = onToggleCheckForUpdates,
+                                    modifier = Modifier.testTag("updates_enabled_switch"),
+                                )
+                            }
+
+                            HorizontalDivider(color = extras.outlineVariant.copy(alpha = 0.6f))
+
+                            val statusText = when (val st = uiState.updateStatus) {
+                                is UpdateCheckResult.Idle -> "Installed v${BuildConfig.VERSION_NAME}"
+                                is UpdateCheckResult.Checking -> "Checking GitHub Releases…"
+                                is UpdateCheckResult.Offline -> "Offline — local mode active"
+                                is UpdateCheckResult.UpToDate -> "Up to date (v${BuildConfig.VERSION_NAME})"
+                                is UpdateCheckResult.UpdateAvailable -> "New stable release: ${st.info.tagName}"
+                                is UpdateCheckResult.Failed -> st.reason
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Release Status",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = statusText,
+                                        style = MonoSmallStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onCheckUpdatesNow,
+                                    enabled = uiState.updateStatus !is UpdateCheckResult.Checking,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, extras.outlineVariant.copy(alpha = 0.7f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 44.dp)
+                                        .testTag("check_updates_button"),
+                                ) {
+                                    if (uiState.updateStatus is UpdateCheckResult.Checking) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Check Now",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+
+                            val available = uiState.updateStatus as? UpdateCheckResult.UpdateAvailable
+                            if (available != null) {
+                                HorizontalDivider(color = extras.outlineVariant.copy(alpha = 0.6f))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = available.info.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = available.info.releaseNotes,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Button(
+                                        onClick = { onOpenReleaseUrl(available.info.releaseUrl) },
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) {
+                                        Text("Open Official GitHub Release")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        // Frosted Haze Glass Top Header
         GlassHeader(
             title = stringResource(R.string.nav_settings),
-            subtitle = "APPEARANCE · PRIVACY",
+            subtitle = "APPEARANCE · PRIVACY · UPDATES",
             leadingIcon = Icons.Outlined.Settings,
             hazeState = contentHazeState,
             actions = {
                 Text(
-                    text = "v1.0.0",
+                    text = "v${BuildConfig.VERSION_NAME}",
                     style = MonoSmallStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(end = 4.dp),
@@ -418,44 +530,6 @@ fun SettingsScreen(
             },
             modifier = Modifier.align(Alignment.TopCenter),
         )
-
-        // Non-blocking Haze GlassToaster Notice
-        AnimatedVisibility(
-            visible = uiState.toasterMessage != null,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 92.dp),
-        ) {
-            GlassCard(
-                shape = RoundedCornerShape(16.dp),
-                elevated = true,
-                hazeState = contentHazeState,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = uiState.toasterMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = uiState.toasterBadge,
-                        style = MonoSmallStyle,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
     }
 }
 

@@ -1,21 +1,34 @@
 package com.example
 
 import com.example.data.FileRepository
+import com.example.data.SemVerComparator
+import com.example.engine.DocxBlock
+import com.example.engine.DocxDocumentEngine
+import com.example.engine.PptxDocumentEngine
+import com.example.engine.SafeArchiveSupport
+import com.example.engine.SpreadsheetEngine
 import com.example.model.FormatCategory
+import com.example.model.ViewerKind
 import com.example.pdf.PdfOpenFailureClassifier
 import com.example.pdf.PdfOpenStatus
 import com.example.pdf.ProgressivePageWindow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class ExampleUnitTest {
 
+    // --- PDF progressive window & password classification ---
+
     @Test
     fun `progressive window keeps only visible page and immediate neighbors on 60 page pdf`() {
-        // Viewing page 1 (index 0) of a 60-page PDF -> keep {0, 1}
         val startWindow = ProgressivePageWindow.computeKeepPages(
             firstVisible = 0,
             lastVisible = 0,
@@ -23,7 +36,6 @@ class ExampleUnitTest {
         )
         assertEquals(setOf(0, 1), startWindow)
 
-        // Scrolling to page 30 (index 29) -> keep only {28, 29, 30}
         val midWindow = ProgressivePageWindow.computeKeepPages(
             firstVisible = 29,
             lastVisible = 29,
@@ -31,7 +43,6 @@ class ExampleUnitTest {
         )
         assertEquals(setOf(28, 29, 30), midWindow)
 
-        // Evictions drop previously rendered pages immediately
         val evicted = ProgressivePageWindow.computeEvictions(
             cachedPages = setOf(0, 1, 28, 29, 30),
             keepPages = midWindow,
@@ -65,15 +76,6 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `file classification and byte formatting`() {
-        assertEquals(FormatCategory.PDFS, FileRepository.classifyCategory("PDF", "application/pdf"))
-        assertEquals(FormatCategory.SHEETS, FileRepository.classifyCategory("XLSX", ""))
-        assertEquals(FormatCategory.IMAGES, FileRepository.classifyCategory("HEIC", "image/heic"))
-        assertEquals("4.0 MB", FileRepository.formatBytes(4L * 1024L * 1024L))
-        assertEquals("512 KB", FileRepository.formatBytes(512L * 1024L))
-    }
-
-    @Test
     fun `password protected pdf surfaces distinct PasswordRequired state and inline wrong password error`() {
         val initialLocked = PdfOpenFailureClassifier.classifyRendererFailure(
             throwable = SecurityException("password required or incorrect password"),
@@ -101,5 +103,297 @@ class ExampleUnitTest {
         )
         assertTrue(corruptFailure is PdfOpenStatus.Error)
     }
-}
 
+    // --- Format routing & classification ---
+
+    @Test
+    fun `viewer kind resolves all 12 supported formats and routes unknown formats to UNSUPPORTED`() {
+        assertEquals(ViewerKind.PDF, FileRepository.resolveViewerKind("PDF", "application/pdf"))
+        assertEquals(ViewerKind.DOCX, FileRepository.resolveViewerKind("DOCX", ""))
+        assertEquals(ViewerKind.PPTX, FileRepository.resolveViewerKind("PPTX", ""))
+        assertEquals(ViewerKind.SPREADSHEET, FileRepository.resolveViewerKind("XLSX", ""))
+        assertEquals(ViewerKind.SPREADSHEET, FileRepository.resolveViewerKind("XLS", ""))
+        assertEquals(ViewerKind.SPREADSHEET, FileRepository.resolveViewerKind("CSV", "text/csv"))
+        assertEquals(ViewerKind.IMAGE, FileRepository.resolveViewerKind("JPG", ""))
+        assertEquals(ViewerKind.IMAGE, FileRepository.resolveViewerKind("JPEG", ""))
+        assertEquals(ViewerKind.IMAGE, FileRepository.resolveViewerKind("PNG", ""))
+        assertEquals(ViewerKind.IMAGE, FileRepository.resolveViewerKind("WEBP", ""))
+        assertEquals(ViewerKind.IMAGE, FileRepository.resolveViewerKind("HEIC", "image/heic"))
+        assertEquals(ViewerKind.IMAGE, FileRepository.resolveViewerKind("HEIF", "image/heif"))
+        assertEquals(ViewerKind.VIDEO, FileRepository.resolveViewerKind("MP4", "video/mp4"))
+        assertEquals(ViewerKind.VIDEO, FileRepository.resolveViewerKind("MOV", "video/quicktime"))
+
+        // Unsupported formats never falsely route to a viewer
+        assertEquals(ViewerKind.UNSUPPORTED, FileRepository.resolveViewerKind("ZIP", "application/zip"))
+        assertEquals(ViewerKind.UNSUPPORTED, FileRepository.resolveViewerKind("PSD", ""))
+        assertEquals(ViewerKind.UNSUPPORTED, FileRepository.resolveViewerKind("EPUB", ""))
+        assertEquals(ViewerKind.UNSUPPORTED, FileRepository.resolveViewerKind("BIN", "application/octet-stream"))
+    }
+
+    @Test
+    fun `file classification and byte formatting`() {
+        assertEquals(FormatCategory.PDFS, FileRepository.classifyCategory("PDF", "application/pdf"))
+        assertEquals(FormatCategory.DOCUMENTS, FileRepository.classifyCategory("DOCX", ""))
+        assertEquals(FormatCategory.SLIDES, FileRepository.classifyCategory("PPTX", ""))
+        assertEquals(FormatCategory.SHEETS, FileRepository.classifyCategory("XLSX", ""))
+        assertEquals(FormatCategory.SHEETS, FileRepository.classifyCategory("CSV", "text/csv"))
+        assertEquals(FormatCategory.IMAGES, FileRepository.classifyCategory("HEIC", "image/heic"))
+        assertEquals(FormatCategory.VIDEOS, FileRepository.classifyCategory("MOV", "video/quicktime"))
+        assertEquals("4.0 MB", FileRepository.formatBytes(4L * 1024L * 1024L))
+        assertEquals("512 KB", FileRepository.formatBytes(512L * 1024L))
+    }
+
+    // --- Archive security hardening ---
+
+    @Test
+    fun `archive path normalization rejects zip-slip traversal and null bytes`() {
+        assertNull(SafeArchiveSupport.normalizeZipPath("../secret.txt"))
+        assertNull(SafeArchiveSupport.normalizeZipPath("word/../../etc/passwd"))
+        assertNull(SafeArchiveSupport.normalizeZipPath("word/doc\u0000.xml"))
+        assertEquals("word/document.xml", SafeArchiveSupport.normalizeZipPath("/word\\./document.xml"))
+
+        assertEquals(
+            "ppt/media/image1.png",
+            SafeArchiveSupport.resolveRelativeTarget("ppt/slides", "../media/image1.png"),
+        )
+        assertNull(SafeArchiveSupport.resolveRelativeTarget("ppt/slides", "../../../outside.txt"))
+        assertNull(SafeArchiveSupport.resolveRelativeTarget("word", "https://evil.example/payload"))
+    }
+
+    @Test(expected = IOException::class)
+    fun `readZipEntries enforces zip-bomb uncompressed byte cap`() {
+        val zipBytes = buildZip(
+            mapOf("word/document.xml" to ByteArray(2048) { 'A'.code.toByte() }),
+        )
+        SafeArchiveSupport.readZipEntries(
+            inputStream = ByteArrayInputStream(zipBytes),
+            entryFilter = { true },
+            maxSingleEntryBytes = 512,
+            maxTotalBytes = 1024,
+        )
+    }
+
+    // --- Spreadsheet CSV & column letter engine ---
+
+    @Test
+    fun `csv parser handles RFC-4180 quotes, commas inside quotes, and row caps`() {
+        val csv = """
+            Name,Role,"Notes, Extra"
+            "Ada, Lovelace",Engineer,"Quoted ""inline"" text"
+            Grace Hopper,Admiral,Compiler pioneer
+        """.trimIndent()
+
+        val workbook = SpreadsheetEngine.parseCsv(ByteArrayInputStream(csv.toByteArray()), "team.csv")
+        assertEquals(1, workbook.sheets.size)
+        val sheet = workbook.sheets.first()
+        assertEquals(3, sheet.rows.size)
+        assertEquals("Notes, Extra", sheet.rows[0][2])
+        assertEquals("Ada, Lovelace", sheet.rows[1][0])
+        assertEquals("Quoted \"inline\" text", sheet.rows[1][2])
+        assertFalse(sheet.truncated)
+    }
+
+    @Test
+    fun `spreadsheet column letter conversions work across single and multi-letter columns`() {
+        assertEquals(0, SpreadsheetEngine.columnLettersToIndex("A"))
+        assertEquals(25, SpreadsheetEngine.columnLettersToIndex("Z"))
+        assertEquals(26, SpreadsheetEngine.columnLettersToIndex("AA"))
+        assertEquals("A", SpreadsheetEngine.columnIndexToLetters(0))
+        assertEquals("Z", SpreadsheetEngine.columnIndexToLetters(25))
+        assertEquals("AA", SpreadsheetEngine.columnIndexToLetters(26))
+    }
+
+    // --- OOXML DOCX / PPTX / XLSX stream parsing (if XmlPullParserFactory available) ---
+
+    @Test
+    fun `docx engine parses heading, styled paragraph, and table from real zip stream`() {
+        val documentXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:body>
+                <w:p>
+                  <w:pPr><w:pStyle w:val="Heading1"/></w:pPr>
+                  <w:r><w:t>Architecture Overview</w:t></w:r>
+                </w:p>
+                <w:p>
+                  <w:r><w:rPr><w:b/></w:rPr><w:t>Local-first</w:t></w:r>
+                  <w:r><w:t> viewer engine.</w:t></w:r>
+                </w:p>
+                <w:tbl>
+                  <w:tr>
+                    <w:tc><w:p><w:r><w:t>Format</w:t></w:r></w:p></w:tc>
+                    <w:tc><w:p><w:r><w:t>Mode</w:t></w:r></w:p></w:tc>
+                  </w:tr>
+                  <w:tr>
+                    <w:tc><w:p><w:r><w:t>DOCX</w:t></w:r></w:p></w:tc>
+                    <w:tc><w:p><w:r><w:t>Read-Only</w:t></w:r></w:p></w:tc>
+                  </w:tr>
+                </w:tbl>
+              </w:body>
+            </w:document>
+        """.trimIndent()
+
+        val zip = buildZip(mapOf("word/document.xml" to documentXml.toByteArray()))
+        val parsed = DocxDocumentEngine.parseStream(ByteArrayInputStream(zip))
+
+        assertEquals(3, parsed.blocks.size)
+        val heading = parsed.blocks[0] as DocxBlock.Heading
+        assertEquals(1, heading.level)
+        assertEquals("Architecture Overview", heading.runs.joinToString("") { it.text })
+
+        val body = parsed.blocks[1] as DocxBlock.Paragraph
+        assertEquals("Local-first viewer engine.", body.runs.joinToString("") { it.text })
+        assertTrue(body.runs.first().bold)
+
+        val table = parsed.blocks[2] as DocxBlock.Table
+        assertEquals(2, table.rows.size)
+        assertEquals("Read-Only", table.rows[1][1])
+    }
+
+    @Test
+    fun `pptx engine parses ordered slide title, bullets, and speaker notes from real zip stream`() {
+        val presentationXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+              <p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>
+            </p:presentation>
+        """.trimIndent()
+        val presRels = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+              <Relationship Id="rId1" Target="slides/slide1.xml"/>
+            </Relationships>
+        """.trimIndent()
+        val slideXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                   xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+              <p:cSld><p:spTree>
+                <p:sp>
+                  <p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
+                  <p:txBody><a:p><a:r><a:t>Q4 Engineering Review</a:t></a:r></a:p></p:txBody>
+                </p:sp>
+                <p:sp>
+                  <p:txBody><a:p><a:r><a:t>Zero cloud dependencies</a:t></a:r></a:p></p:txBody>
+                </p:sp>
+              </p:spTree></p:cSld>
+            </p:sld>
+        """.trimIndent()
+        val slideRels = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+              <Relationship Id="rId2" Target="../notesSlides/notesSlide1.xml"/>
+            </Relationships>
+        """.trimIndent()
+        val notesXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                     xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+              <p:cSld><p:spTree><p:sp>
+                <p:txBody><a:p><a:r><a:t>Mention local SAF browsing.</a:t></a:r></a:p></p:txBody>
+              </p:sp></p:spTree></p:cSld>
+            </p:notes>
+        """.trimIndent()
+
+        val zip = buildZip(
+            mapOf(
+                "ppt/presentation.xml" to presentationXml.toByteArray(),
+                "ppt/_rels/presentation.xml.rels" to presRels.toByteArray(),
+                "ppt/slides/slide1.xml" to slideXml.toByteArray(),
+                "ppt/slides/_rels/slide1.xml.rels" to slideRels.toByteArray(),
+                "ppt/notesSlides/notesSlide1.xml" to notesXml.toByteArray(),
+            ),
+        )
+        val deck = PptxDocumentEngine.parseStream(ByteArrayInputStream(zip))
+        assertEquals(1, deck.slides.size)
+        val slide = deck.slides.first()
+        assertEquals("Q4 Engineering Review", slide.title)
+        assertEquals(listOf("Zero cloud dependencies"), slide.paragraphs.map { it.text })
+        assertEquals("Mention local SAF browsing.", slide.speakerNotes)
+    }
+
+    @Test
+    fun `xlsx engine parses workbook sheets, shared strings, and numeric cells`() {
+        val workbookXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+                      xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+              <sheets><sheet name="Summary" sheetId="1" r:id="rId1"/></sheets>
+            </workbook>
+        """.trimIndent()
+        val wbRels = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+              <Relationship Id="rId1" Target="worksheets/sheet1.xml"/>
+            </Relationships>
+        """.trimIndent()
+        val sharedStringsXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <si><t>Metric</t></si>
+              <si><t>Cold Start</t></si>
+            </sst>
+        """.trimIndent()
+        val sheetXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <sheetData>
+                <row r="1">
+                  <c r="A1" t="s"><v>0</v></c>
+                  <c r="B1" t="inlineStr"><is><t>Value (ms)</t></is></c>
+                </row>
+                <row r="2">
+                  <c r="A2" t="s"><v>1</v></c>
+                  <c r="B2"><v>420</v></c>
+                </row>
+              </sheetData>
+            </worksheet>
+        """.trimIndent()
+
+        val zip = buildZip(
+            mapOf(
+                "xl/workbook.xml" to workbookXml.toByteArray(),
+                "xl/_rels/workbook.xml.rels" to wbRels.toByteArray(),
+                "xl/sharedStrings.xml" to sharedStringsXml.toByteArray(),
+                "xl/worksheets/sheet1.xml" to sheetXml.toByteArray(),
+            ),
+        )
+        val parsed = SpreadsheetEngine.parseXlsx(ByteArrayInputStream(zip))
+        assertEquals(1, parsed.sheets.size)
+        assertEquals("Summary", parsed.sheets.first().name)
+        assertEquals(listOf("Metric", "Value (ms)"), parsed.sheets.first().rows[0])
+        assertEquals(listOf("Cold Start", "420"), parsed.sheets.first().rows[1])
+    }
+
+    // --- GitHub Release version & URL trust validation ---
+
+    @Test
+    fun `semantic version comparator and trusted GitHub release URL check`() {
+        assertTrue(SemVerComparator.isNewer("v1.0.1", "1.0"))
+        assertTrue(SemVerComparator.isNewer("v2.0.0", "1.9.9"))
+        assertFalse(SemVerComparator.isNewer("v1.0.0", "1.0"))
+        assertFalse(SemVerComparator.isNewer("v0.9.5", "1.0"))
+
+        assertTrue(
+            SemVerComparator.isTrustedReleaseUrl(
+                "https://github.com/AdityaChuhan-bot/universal-viewer-/releases/tag/v1.0.1",
+            ),
+        )
+        assertFalse(SemVerComparator.isTrustedReleaseUrl("https://evil.example.com/universal-viewer.apk"))
+        assertFalse(SemVerComparator.isTrustedReleaseUrl("http://github.com/AdityaChuhan-bot/universal-viewer-/releases"))
+        assertFalse(SemVerComparator.isTrustedReleaseUrl("javascript:alert(1)"))
+    }
+
+    private fun buildZip(entries: Map<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zos ->
+            entries.forEach { (path, data) ->
+                zos.putNextEntry(ZipEntry(path))
+                zos.write(data)
+                zos.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+}

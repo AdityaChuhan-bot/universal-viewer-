@@ -25,6 +25,8 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -83,6 +85,7 @@ fun FileBrowserScreen(
     onSetSort: (SortOption) -> Unit,
     onToggleViewMode: () -> Unit,
     onOpenFolder: (BrowserFolder) -> Unit,
+    onRemoveMountedFolder: (BrowserFolder) -> Unit,
     onNavigateUpFolder: () -> Unit,
     onClearCategoryFilter: () -> Unit,
     onOpenSafFolderPicker: () -> Unit,
@@ -101,20 +104,19 @@ fun FileBrowserScreen(
         browser.selectedCategoryFilter,
         browser.filterQuery,
         browser.activeSafSubfolders,
-        uiState.folders,
         uiState.safRootFolders,
     ) {
         if (browser.selectedCategoryFilter != null) {
             emptyList()
         } else {
             val base = when (browser.selectedVolume) {
-                StorageVolume.INTERNAL -> if (browser.currentFolderId == null) uiState.folders else emptyList()
-                StorageVolume.SD_CARD -> emptyList()
                 StorageVolume.SAF_FOLDERS -> if (browser.currentFolderId == null) {
                     uiState.safRootFolders
                 } else {
                     browser.activeSafSubfolders
                 }
+                StorageVolume.RECENTS -> emptyList()
+                StorageVolume.SD_CARD -> emptyList()
             }
             val q = browser.filterQuery.trim()
             if (q.isEmpty()) base else base.filter { it.name.contains(q, ignoreCase = true) }
@@ -128,34 +130,17 @@ fun FileBrowserScreen(
         browser.filterQuery,
         browser.sortOption,
         browser.activeSafFiles,
-        uiState.files,
+        uiState.recentFiles,
+        uiState.allKnownFiles,
     ) {
         val base = when {
             browser.selectedCategoryFilter != null -> {
-                uiState.files.filter { it.category == browser.selectedCategoryFilter }
+                uiState.allKnownFiles.filter { it.category == browser.selectedCategoryFilter }
             }
             browser.selectedVolume == StorageVolume.SD_CARD -> emptyList()
-            browser.selectedVolume == StorageVolume.SAF_FOLDERS -> {
-                if (browser.currentFolderId != null) {
-                    browser.activeSafFiles
-                } else {
-                    uiState.files.filter { it.folderId == "saf_imports" }
-                }
-            }
-            browser.currentFolderId != null -> {
-                uiState.files.filter { it.folderId == browser.currentFolderId }
-            }
-            else -> {
-                val rootIds = setOf(
-                    "arch_spec_pdf",
-                    "product_review_pptx",
-                    "designing_data_epub",
-                    "backup_bundle_zip",
-                )
-                uiState.files.filter {
-                    it.id in rootIds || (it.folderId == "workspace" && it.volume == StorageVolume.INTERNAL)
-                }
-            }
+            browser.selectedVolume == StorageVolume.RECENTS -> uiState.recentFiles
+            browser.currentFolderId != null -> browser.activeSafFiles
+            else -> emptyList()
         }
 
         val filtered = browser.filterQuery.trim().let { q ->
@@ -176,7 +161,7 @@ fun FileBrowserScreen(
         (browser.selectedVolume == StorageVolume.SAF_FOLDERS &&
             browser.currentFolderId == null &&
             uiState.safRootFolders.isEmpty() &&
-            visibleFiles.isEmpty())
+            browser.selectedCategoryFilter == null)
 
     val canNavigateUp = browser.currentFolderId != null || browser.selectedCategoryFilter != null
 
@@ -197,7 +182,7 @@ fun FileBrowserScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Volume Selector (GlassTabs)
+            // Volume Selector Tabs
             item {
                 GlassCard(shape = RoundedCornerShape(20.dp)) {
                     Row(
@@ -232,6 +217,7 @@ fun FileBrowserScreen(
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -380,6 +366,32 @@ fun FileBrowserScreen(
                 }
             }
 
+            if (browser.directoryError != null) {
+                item {
+                    GlassCard(shape = RoundedCornerShape(18.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = browser.directoryError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+
             if (browser.isLoadingDirectory) {
                 item {
                     GlassCard(shape = RoundedCornerShape(20.dp)) {
@@ -476,7 +488,6 @@ fun FileBrowserScreen(
                     }
                 }
             } else {
-                // Summary bar
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -511,7 +522,7 @@ fun FileBrowserScreen(
                                     .fillMaxWidth()
                                     .padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.FolderOpen,
@@ -520,16 +531,22 @@ fun FileBrowserScreen(
                                     modifier = Modifier.size(32.dp),
                                 )
                                 Text(
-                                    text = "Folder is empty",
+                                    text = "No files here yet",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "Mount another device folder via SAF or pick an individual file.",
+                                    text = "Mount a device folder via Storage Access Framework or pick any file to view read-only.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                 )
+                                Button(
+                                    onClick = onOpenSafFilePicker,
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text("Open File")
+                                }
                             }
                         }
                     }
@@ -569,6 +586,7 @@ fun FileBrowserScreen(
                         item {
                             GlassCard(shape = RoundedCornerShape(20.dp)) {
                                 visibleFolders.forEachIndexed { index, folder ->
+                                    val isRootMount = browser.currentFolderId == null && folder.parentId == null
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -580,20 +598,23 @@ fun FileBrowserScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Row(
+                                            modifier = Modifier.weight(1f),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Folder,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
+                                                tint = if (folder.isAccessible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                                                 modifier = Modifier.size(22.dp),
                                             )
-                                            Column {
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = folder.name,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                                 val sub = if (folder.itemCount >= 0) {
                                                     "${folder.itemCount} items · ${folder.dateLabel}"
@@ -603,9 +624,18 @@ fun FileBrowserScreen(
                                                 Text(
                                                     text = sub,
                                                     style = MonoSmallStyle,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = if (folder.isAccessible) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                                                 )
                                             }
+                                        }
+                                        if (isRootMount) {
+                                            GlassIconButton(
+                                                icon = Icons.Outlined.DeleteOutline,
+                                                contentDescription = "Remove mounted folder",
+                                                onClick = { onRemoveMountedFolder(folder) },
+                                                size = 38.dp,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
                                     }
                                     if (index < visibleFolders.lastIndex) {
@@ -634,7 +664,6 @@ fun FileBrowserScreen(
             }
         }
 
-        // Frosted Haze Glass Top Header
         GlassHeader(
             title = stringResource(R.string.nav_browse),
             subtitle = "${browser.selectedVolume.label} > ${browser.currentFolderTitle}",
@@ -797,7 +826,7 @@ private fun FileGridCard(
             Text(
                 text = "${file.sizeLabel} · ${file.dateLabel}",
                 style = MonoSmallStyle,
-                color = if (isUnsupported) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -19,12 +19,22 @@ enum class FidelityLevel {
     EXCLUDED,
 }
 
+enum class ViewerKind {
+    PDF,
+    DOCX,
+    PPTX,
+    SPREADSHEET,
+    IMAGE,
+    VIDEO,
+    UNSUPPORTED,
+}
+
 enum class FormatCategory(
     val label: String,
     val icon: ImageVector,
 ) {
-    DOCUMENTS("Documents", Icons.Outlined.Description),
     PDFS("PDFs", Icons.Outlined.PictureAsPdf),
+    DOCUMENTS("Documents", Icons.Outlined.Description),
     SLIDES("Slides", Icons.Outlined.Slideshow),
     SHEETS("Sheets", Icons.Outlined.TableChart),
     IMAGES("Images", Icons.Outlined.Image),
@@ -35,9 +45,9 @@ enum class FormatCategory(
 }
 
 enum class StorageVolume(val label: String) {
-    INTERNAL("Internal"),
-    SD_CARD("SD Card"),
-    SAF_FOLDERS("SAF Folders"),
+    SAF_FOLDERS("Mounted Folders"),
+    RECENTS("Opened Files"),
+    SD_CARD("External / SD"),
 }
 
 enum class SortOption(val label: String) {
@@ -53,10 +63,11 @@ data class BrowserFolder(
     val itemCount: Int,
     val dateLabel: String,
     val lastModifiedMillis: Long = 0L,
-    val volume: StorageVolume = StorageVolume.INTERNAL,
+    val volume: StorageVolume = StorageVolume.SAF_FOLDERS,
     val parentId: String? = null,
     val safTreeUri: String? = null,
     val safDocumentId: String? = null,
+    val isAccessible: Boolean = true,
 )
 
 data class ViewerFileItem(
@@ -65,30 +76,36 @@ data class ViewerFileItem(
     val extension: String,
     val mimeType: String? = null,
     val category: FormatCategory,
+    val viewerKind: ViewerKind,
     val fidelity: FidelityLevel,
     val sizeLabel: String,
     val sizeBytes: Long,
     val dateLabel: String,
     val lastModifiedMillis: Long = 0L,
+    val openedAtMillis: Long = 0L,
     val timeAgoLabel: String,
     val isPinned: Boolean = false,
-    val folderId: String = "workspace",
-    val volume: StorageVolume = StorageVolume.INTERNAL,
+    val folderId: String = "saf_imports",
+    val volume: StorageVolume = StorageVolume.SAF_FOLDERS,
     val uriString: String? = null,
     val localFilePath: String? = null,
     val totalPages: Int = 1,
     val lastPage: Int = 1,
-    val cacheSubtitle: String = "Local PdfRenderer · 60 FPS",
+    val cacheSubtitle: String = "Local Read-Only",
+    val isAccessible: Boolean = true,
 ) {
     val isPdf: Boolean
-        get() = extension.equals("PDF", ignoreCase = true) ||
-            mimeType.equals("application/pdf", ignoreCase = true)
+        get() = viewerKind == ViewerKind.PDF
 
     val isSupportedRenderer: Boolean
-        get() = isPdf
+        get() = viewerKind != ViewerKind.UNSUPPORTED
 
     fun homeMetaSummary(): String {
-        val tail = if (isPinned) "Pinned" else timeAgoLabel
-        return "${extension.uppercase()} · $sizeLabel · $tail"
+        val status = when {
+            !isAccessible -> "Unavailable"
+            isPinned -> "Pinned"
+            else -> timeAgoLabel
+        }
+        return "${extension.uppercase()} · $sizeLabel · $status"
     }
 }

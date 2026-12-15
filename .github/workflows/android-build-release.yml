@@ -1,0 +1,136 @@
+name: Android Build and Release
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional explicit release tag (e.g. v1.1.0). Defaults to v1.0.<run_number>."
+        required: false
+        type: string
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
+      - name: Run JVM unit tests
+        run: ./gradlew :app:testDebugUnitTest --tests com.example.ExampleUnitTest --stacktrace
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Check signing secrets availability
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release-upload.jks"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets not configured; skipping signed release APK build."
+          fi
+
+      - name: Build Signed Release APK
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release-upload.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Stage APK build artifacts
+        id: artifacts
+        env:
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+          SIGNED_ENABLED: ${{ steps.signing.outputs.enabled }}
+        run: |
+          mkdir -p dist
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="v1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          DEBUG_SRC=$(find app/build/outputs/apk/debug -maxdepth 2 -name "*.apk" | head -n 1)
+          if [ -z "$DEBUG_SRC" ]; then
+            echo "Error: Debug APK not found." >&2
+            exit 1
+          fi
+          cp "$DEBUG_SRC" "dist/universal-viewer-${TAG}-debug.apk"
+
+          if [ "$SIGNED_ENABLED" = "true" ]; then
+            RELEASE_SRC=$(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" | head -n 1)
+            if [ -n "$RELEASE_SRC" ]; then
+              cp "$RELEASE_SRC" "dist/universal-viewer-${TAG}-release.apk"
+            fi
+          fi
+          ls -lh dist/
+
+      - name: Clean up temporary keystore
+        if: always() && steps.signing.outputs.enabled == 'true'
+        run: rm -f "${RUNNER_TEMP}/release-upload.jks"
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: universal-viewer-apks-${{ steps.artifacts.outputs.tag }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish Latest GitHub Release and Prune Previous Releases
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW_TAG: ${{ steps.artifacts.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          # Collect existing release tags before publishing the new release.
+          OLD_TAGS=$(gh release list --limit 100 --json tagName --jq '.[].tagName' || true)
+
+          # Publish the new release first. If this fails, older releases remain intact.
+          gh release create "$NEW_TAG" dist/*.apk \
+            --title "Universal Viewer ${NEW_TAG}" \
+            --generate-notes \
+            --latest
+
+          # Delete older releases and their tags only after the new release succeeds.
+          for OLD_TAG in $OLD_TAGS; do
+            if [ -n "$OLD_TAG" ] && [ "$OLD_TAG" != "$NEW_TAG" ]; then
+              echo "Removing previous release: $OLD_TAG"
+              gh release delete "$OLD_TAG" --yes --cleanup-tag || true
+            fi
+          done

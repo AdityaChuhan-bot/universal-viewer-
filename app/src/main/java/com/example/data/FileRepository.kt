@@ -11,7 +11,7 @@ import com.example.model.FidelityLevel
 import com.example.model.FormatCategory
 import com.example.model.StorageVolume
 import com.example.model.ViewerFileItem
-import com.example.pdf.SamplePdfGenerator
+import com.example.model.ViewerKind
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -20,6 +20,7 @@ import java.util.Locale
 data class SafDirectoryListing(
     val folders: List<BrowserFolder>,
     val files: List<ViewerFileItem>,
+    val isAccessible: Boolean = true,
 )
 
 object FileRepository {
@@ -32,201 +33,53 @@ object FileRepository {
             val freeGb = stat.availableBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
             String.format(Locale.US, "%.1f GB FREE · LOCAL", freeGb)
         } catch (_: Exception) {
-            "68.4 GB FREE · LOCAL"
+            "LOCAL STORAGE"
         }
     }
 
-    val initialFolders: List<BrowserFolder> = listOf(
-        BrowserFolder(
-            id = "docs",
-            name = "Documents",
-            itemCount = 3,
-            dateLabel = "Dec 14",
-            lastModifiedMillis = 1734192000000L,
-            volume = StorageVolume.INTERNAL,
-        ),
-        BrowserFolder(
-            id = "dcim",
-            name = "DCIM / Camera",
-            itemCount = 1,
-            dateLabel = "Dec 13",
-            lastModifiedMillis = 1734105600000L,
-            volume = StorageVolume.INTERNAL,
-        ),
-        BrowserFolder(
-            id = "downloads",
-            name = "Downloads",
-            itemCount = 2,
-            dateLabel = "Dec 12",
-            lastModifiedMillis = 1734019200000L,
-            volume = StorageVolume.INTERNAL,
-        ),
-    )
+    fun computeCacheSizeBytes(context: Context): Long {
+        return directorySizeBytes(context.cacheDir)
+    }
 
-    fun buildInitialFiles(specPdfFile: File? = null): List<ViewerFileItem> {
-        val pdfBytes = specPdfFile?.takeIf { it.exists() }?.length() ?: 262_144L
-        val pdfSizeLabel = if (specPdfFile != null && specPdfFile.exists()) {
-            formatBytes(pdfBytes)
-        } else {
-            "4.2 MB"
+    fun clearCacheDir(context: Context): Long {
+        val before = directorySizeBytes(context.cacheDir)
+        context.cacheDir.listFiles()?.forEach { child ->
+            runCatching { child.deleteRecursively() }
         }
+        val after = directorySizeBytes(context.cacheDir)
+        return (before - after).coerceAtLeast(0L)
+    }
 
-        return listOf(
-            ViewerFileItem(
-                id = "arch_spec_pdf",
-                name = "Architecture_Spec_v3.pdf",
-                extension = "PDF",
-                mimeType = "application/pdf",
-                category = FormatCategory.PDFS,
-                fidelity = FidelityLevel.FULL,
-                sizeLabel = pdfSizeLabel,
-                sizeBytes = pdfBytes,
-                dateLabel = "Dec 14",
-                lastModifiedMillis = System.currentTimeMillis() - 14 * 60_000L,
-                timeAgoLabel = "14m ago",
-                isPinned = true,
-                folderId = "workspace",
-                localFilePath = specPdfFile?.absolutePath,
-                totalPages = SamplePdfGenerator.DEFAULT_SPEC_PAGE_COUNT,
-                lastPage = 3,
-                cacheSubtitle = "Local PdfRenderer · 60 FPS",
-            ),
-            ViewerFileItem(
-                id = "img_4821_heic",
-                name = "IMG_4821.HEIC",
-                extension = "HEIC",
-                mimeType = "image/heic",
-                category = FormatCategory.IMAGES,
-                fidelity = FidelityLevel.EXCLUDED,
-                sizeLabel = "3.8 MB",
-                sizeBytes = 3_984_588L,
-                dateLabel = "Dec 14",
-                lastModifiedMillis = System.currentTimeMillis() - 2 * 3_600_000L,
-                timeAgoLabel = "2h ago",
-                isPinned = false,
-                folderId = "dcim",
-            ),
-            ViewerFileItem(
-                id = "q4_budget_xlsx",
-                name = "Q4_Budget_Model.xlsx",
-                extension = "XLSX",
-                mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                category = FormatCategory.SHEETS,
-                fidelity = FidelityLevel.EXCLUDED,
-                sizeLabel = "1.4 MB",
-                sizeBytes = 1_468_006L,
-                dateLabel = "Dec 13",
-                lastModifiedMillis = System.currentTimeMillis() - 5 * 3_600_000L,
-                timeAgoLabel = "5h ago",
-                isPinned = true,
-                folderId = "docs",
-            ),
-            ViewerFileItem(
-                id = "brand_lockup_psd",
-                name = "Brand_Lockup_Master.psd",
-                extension = "PSD",
-                mimeType = "image/vnd.adobe.photoshop",
-                category = FormatCategory.OTHER,
-                fidelity = FidelityLevel.EXCLUDED,
-                sizeLabel = "28.6 MB",
-                sizeBytes = 29_989_273L,
-                dateLabel = "Dec 11",
-                lastModifiedMillis = System.currentTimeMillis() - 72 * 3_600_000L,
-                timeAgoLabel = "Dec 11",
-                isPinned = false,
-                folderId = "docs",
-            ),
-            ViewerFileItem(
-                id = "product_review_pptx",
-                name = "Product_Review_Q4.pptx",
-                extension = "PPTX",
-                mimeType = "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                category = FormatCategory.SLIDES,
-                fidelity = FidelityLevel.EXCLUDED,
-                sizeLabel = "12.6 MB",
-                sizeBytes = 13_212_057L,
-                dateLabel = "Dec 12",
-                lastModifiedMillis = System.currentTimeMillis() - 48 * 3_600_000L,
-                timeAgoLabel = "Dec 12",
-                isPinned = false,
-                folderId = "workspace",
-            ),
-            ViewerFileItem(
-                id = "designing_data_epub",
-                name = "Designing_Data_Systems.epub",
-                extension = "EPUB",
-                mimeType = "application/epub+zip",
-                category = FormatCategory.EBOOKS,
-                fidelity = FidelityLevel.EXCLUDED,
-                sizeLabel = "3.1 MB",
-                sizeBytes = 3_250_585L,
-                dateLabel = "Dec 10",
-                lastModifiedMillis = System.currentTimeMillis() - 96 * 3_600_000L,
-                timeAgoLabel = "Dec 10",
-                isPinned = true,
-                folderId = "workspace",
-            ),
-            ViewerFileItem(
-                id = "backup_bundle_zip",
-                name = "backup_bundle.zip",
-                extension = "ZIP",
-                mimeType = "application/zip",
-                category = FormatCategory.OTHER,
-                fidelity = FidelityLevel.EXCLUDED,
-                sizeLabel = "184.0 MB",
-                sizeBytes = 192_937_984L,
-                dateLabel = "Dec 09",
-                lastModifiedMillis = System.currentTimeMillis() - 120 * 3_600_000L,
-                timeAgoLabel = "Dec 09",
-                isPinned = false,
-                folderId = "workspace",
-            ),
-            ViewerFileItem(
-                id = "release_notes_docx",
-                name = "Release_Notes_v1.docx",
-                extension = "DOCX",
-                mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                category = FormatCategory.DOCUMENTS,
-                fidelity = FidelityLevel.EXCLUDED,
-                sizeLabel = "48 KB",
-                sizeBytes = 49_152L,
-                dateLabel = "Dec 14",
-                lastModifiedMillis = System.currentTimeMillis() - 3 * 3_600_000L,
-                timeAgoLabel = "3h ago",
-                isPinned = false,
-                folderId = "docs",
-            ),
-            ViewerFileItem(
-                id = "field_recording_mp4",
-                name = "Coast_Timelapse_4K.mp4",
-                extension = "MP4",
-                mimeType = "video/mp4",
-                category = FormatCategory.VIDEOS,
-                fidelity = FidelityLevel.EXCLUDED,
-                sizeLabel = "64.2 MB",
-                sizeBytes = 67_318_579L,
-                dateLabel = "Dec 12",
-                lastModifiedMillis = System.currentTimeMillis() - 50 * 3_600_000L,
-                timeAgoLabel = "2d ago",
-                isPinned = false,
-                folderId = "downloads",
-            ),
-            ViewerFileItem(
-                id = "ambient_waves_flac",
-                name = "Pacific_Surf_Master.flac",
-                extension = "FLAC",
-                mimeType = "audio/flac",
-                category = FormatCategory.AUDIO,
-                fidelity = FidelityLevel.EXCLUDED,
-                sizeLabel = "22.4 MB",
-                sizeBytes = 23_488_102L,
-                dateLabel = "Dec 11",
-                lastModifiedMillis = System.currentTimeMillis() - 75 * 3_600_000L,
-                timeAgoLabel = "3d ago",
-                isPinned = false,
-                folderId = "downloads",
-            ),
-        )
+    private fun directorySizeBytes(dir: File?): Long {
+        if (dir == null || !dir.exists()) return 0L
+        var total = 0L
+        dir.walkTopDown().forEach { f ->
+            if (f.isFile) total += f.length()
+        }
+        return total
+    }
+
+    /**
+     * Lightweight read-only accessibility check for a file reference (SAF content URI or local file).
+     */
+    fun checkFileAccessible(context: Context, file: ViewerFileItem): Boolean {
+        if (file.uriString != null) {
+            val uri = runCatching { Uri.parse(file.uriString) }.getOrNull() ?: return false
+            if (uri.scheme.equals("file", ignoreCase = true)) {
+                val path = uri.path ?: return false
+                return File(path).let { it.exists() && it.canRead() }
+            }
+            return try {
+                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+            } catch (_: Exception) {
+                false
+            }
+        }
+        if (file.localFilePath != null) {
+            val local = File(file.localFilePath)
+            return local.exists() && local.canRead()
+        }
+        return false
     }
 
     /**
@@ -250,8 +103,10 @@ object FileRepository {
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
 
+        var accessible = false
         try {
             context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                accessible = true
                 val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
@@ -271,20 +126,22 @@ object FileRepository {
                             BrowserFolder(
                                 id = "saf_dir_${treeUri.hashCode()}_${docId.hashCode()}",
                                 name = name,
-                                itemCount = -1, // dynamic subfolder
+                                itemCount = -1,
                                 dateLabel = dateLabel,
                                 lastModifiedMillis = lastMod,
                                 volume = StorageVolume.SAF_FOLDERS,
                                 parentId = parentFolderId,
                                 safTreeUri = treeUri.toString(),
                                 safDocumentId = docId,
+                                isAccessible = true,
                             ),
                         )
                     } else {
                         val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
                         files.add(
-                            buildSafFileItem(
-                                uri = docUri,
+                            buildFileItem(
+                                uriString = docUri.toString(),
+                                localFilePath = null,
                                 displayName = name,
                                 mimeType = mime,
                                 sizeBytes = sizeBytes,
@@ -296,115 +153,260 @@ object FileRepository {
                 }
             }
         } catch (_: Exception) {
-            // Provider rejected or revoked permission
+            accessible = false
         }
 
         return SafDirectoryListing(
             folders = folders.sortedBy { it.name.lowercase(Locale.US) },
             files = files,
+            isAccessible = accessible,
         )
     }
 
-    fun fromDocumentUri(context: Context, uri: Uri): ViewerFileItem {
-        var displayName = "Imported_Document"
+    fun fromDocumentUri(
+        context: Context,
+        uri: Uri,
+        explicitMimeType: String? = null,
+    ): ViewerFileItem {
+        var displayName = "Document"
         var sizeBytes = 0L
         var lastModified = System.currentTimeMillis()
-        try {
-            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                    if (nameIdx >= 0) {
-                        displayName = cursor.getString(nameIdx) ?: displayName
-                    }
-                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                        sizeBytes = cursor.getLong(sizeIdx)
-                    }
-                    if (modIdx >= 0 && !cursor.isNull(modIdx)) {
-                        lastModified = cursor.getLong(modIdx)
+        var localPath: String? = null
+
+        if (uri.scheme.equals("file", ignoreCase = true)) {
+            val file = uri.path?.let { File(it) }
+            if (file != null) {
+                displayName = file.name.ifBlank { displayName }
+                sizeBytes = if (file.exists()) file.length() else 0L
+                lastModified = if (file.exists()) file.lastModified() else lastModified
+                localPath = file.absolutePath
+            }
+        } else {
+            try {
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                        if (nameIdx >= 0) {
+                            displayName = cursor.getString(nameIdx)?.takeIf { it.isNotBlank() } ?: displayName
+                        }
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            sizeBytes = cursor.getLong(sizeIdx)
+                        }
+                        if (modIdx >= 0 && !cursor.isNull(modIdx)) {
+                            lastModified = cursor.getLong(modIdx)
+                        }
                     }
                 }
+            } catch (_: Exception) {
+                displayName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { displayName } ?: displayName
             }
-        } catch (_: Exception) {
-            displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Imported_Document"
         }
 
-        val mime = context.contentResolver.getType(uri).orEmpty()
-        return buildSafFileItem(
-            uri = uri,
+        val mime = explicitMimeType?.takeIf { it.isNotBlank() && it != "*/*" }
+            ?: runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+
+        return buildFileItem(
+            uriString = uri.toString(),
+            localFilePath = localPath,
             displayName = displayName,
             mimeType = mime,
             sizeBytes = sizeBytes,
             lastModifiedMillis = lastModified,
             folderId = "saf_imports",
+            openedAtMillis = System.currentTimeMillis(),
         )
     }
 
-    private fun buildSafFileItem(
-        uri: Uri,
+    fun fromPersistedRecent(
+        record: PersistedRecentFile,
+        isAccessible: Boolean,
+    ): ViewerFileItem {
+        val lowerMime = record.mimeType.orEmpty().lowercase(Locale.US)
+        val ext = record.extension.uppercase(Locale.US)
+        val viewerKind = resolveViewerKind(ext, lowerMime)
+        val fidelity = resolveFidelity(viewerKind, ext)
+        return ViewerFileItem(
+            id = record.id,
+            name = record.name,
+            extension = ext,
+            mimeType = record.mimeType,
+            category = classifyCategory(ext, lowerMime),
+            viewerKind = viewerKind,
+            fidelity = fidelity,
+            sizeLabel = formatBytes(record.sizeBytes),
+            sizeBytes = record.sizeBytes,
+            dateLabel = formatDate(record.lastModifiedMillis),
+            lastModifiedMillis = record.lastModifiedMillis,
+            openedAtMillis = record.openedAtMillis,
+            timeAgoLabel = formatRelativeTime(record.openedAtMillis.takeIf { it > 0L } ?: record.lastModifiedMillis),
+            isPinned = record.isPinned,
+            folderId = "saf_imports",
+            volume = StorageVolume.RECENTS,
+            uriString = record.uriString,
+            localFilePath = record.localFilePath,
+            totalPages = record.totalPages,
+            lastPage = record.lastPage,
+            cacheSubtitle = engineSubtitle(viewerKind, ext),
+            isAccessible = isAccessible,
+        )
+    }
+
+    fun toPersistedRecent(item: ViewerFileItem): PersistedRecentFile {
+        return PersistedRecentFile(
+            id = item.id,
+            uriString = item.uriString,
+            localFilePath = item.localFilePath,
+            name = item.name,
+            extension = item.extension,
+            mimeType = item.mimeType,
+            sizeBytes = item.sizeBytes,
+            lastModifiedMillis = item.lastModifiedMillis,
+            openedAtMillis = item.openedAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            isPinned = item.isPinned,
+            lastPage = item.lastPage,
+            totalPages = item.totalPages,
+        )
+    }
+
+    fun buildFileItem(
+        uriString: String?,
+        localFilePath: String?,
         displayName: String,
         mimeType: String,
         sizeBytes: Long,
         lastModifiedMillis: Long,
         folderId: String,
+        openedAtMillis: Long = 0L,
     ): ViewerFileItem {
         val lowerMime = mimeType.lowercase(Locale.US)
-        val ext = displayName.substringAfterLast('.', "")
-            .takeIf { it.isNotBlank() && it != displayName }
-            ?.uppercase(Locale.US)
-            ?: when {
-                lowerMime.contains("pdf") -> "PDF"
-                lowerMime.startsWith("image/") -> lowerMime.substringAfter("image/").uppercase(Locale.US)
-                lowerMime.startsWith("video/") -> "MP4"
-                lowerMime.startsWith("audio/") -> "AUDIO"
-                lowerMime.contains("word") -> "DOCX"
-                lowerMime.contains("spreadsheet") || lowerMime.contains("excel") -> "XLSX"
-                lowerMime.contains("presentation") || lowerMime.contains("powerpoint") -> "PPTX"
-                lowerMime.contains("text") -> "TXT"
-                else -> "FILE"
-            }
-
+        val ext = extractExtension(displayName, lowerMime)
         val category = classifyCategory(ext, lowerMime)
-        val isPdf = ext == "PDF" || lowerMime == "application/pdf"
-        val fidelity = if (isPdf) FidelityLevel.FULL else FidelityLevel.EXCLUDED
+        val viewerKind = resolveViewerKind(ext, lowerMime)
+        val fidelity = resolveFidelity(viewerKind, ext)
+        val stableId = "doc_${(uriString ?: localFilePath ?: displayName).hashCode()}"
 
         return ViewerFileItem(
-            id = "saf_${uri.toString().hashCode()}",
+            id = stableId,
             name = displayName,
             extension = ext,
             mimeType = mimeType.ifBlank { null },
             category = category,
+            viewerKind = viewerKind,
             fidelity = fidelity,
             sizeLabel = formatBytes(sizeBytes),
             sizeBytes = sizeBytes,
             dateLabel = formatDate(lastModifiedMillis),
             lastModifiedMillis = lastModifiedMillis,
-            timeAgoLabel = formatDate(lastModifiedMillis),
+            openedAtMillis = openedAtMillis,
+            timeAgoLabel = if (openedAtMillis > 0L) formatRelativeTime(openedAtMillis) else formatDate(lastModifiedMillis),
             isPinned = false,
             folderId = folderId,
             volume = StorageVolume.SAF_FOLDERS,
-            uriString = uri.toString(),
+            uriString = uriString,
+            localFilePath = localFilePath,
             totalPages = 1,
             lastPage = 1,
-            cacheSubtitle = if (isPdf) "SAF Local PDF · PdfRenderer" else "Unsupported — no renderer yet",
+            cacheSubtitle = engineSubtitle(viewerKind, ext),
+            isAccessible = true,
         )
     }
 
-    fun classifyCategory(ext: String, lowerMime: String): FormatCategory {
+    fun extractExtension(displayName: String, lowerMime: String): String {
+        val fromName = displayName.substringAfterLast('.', "")
+            .takeIf { it.isNotBlank() && it != displayName && it.length <= 10 }
+            ?.uppercase(Locale.US)
+        if (fromName != null) return fromName
+
         return when {
-            ext == "PDF" || lowerMime.contains("pdf") -> FormatCategory.PDFS
-            ext in setOf("JPG", "JPEG", "PNG", "WEBP", "HEIC", "HEIF", "GIF", "BMP", "SVG") ||
-                lowerMime.startsWith("image/") -> FormatCategory.IMAGES
-            ext in setOf("XLS", "XLSX", "CSV", "ODS") -> FormatCategory.SHEETS
-            ext in setOf("PPT", "PPTX", "ODP", "KEY") -> FormatCategory.SLIDES
-            ext in setOf("DOC", "DOCX", "TXT", "MD", "RTF", "ODT") ||
-                lowerMime.startsWith("text/") -> FormatCategory.DOCUMENTS
-            ext in setOf("MP4", "MOV", "MKV", "WEBM", "AVI") ||
-                lowerMime.startsWith("video/") -> FormatCategory.VIDEOS
-            ext in setOf("MP3", "FLAC", "WAV", "M4A", "OGG", "AAC") ||
-                lowerMime.startsWith("audio/") -> FormatCategory.AUDIO
-            ext in setOf("EPUB", "MOBI", "AZW3") -> FormatCategory.EBOOKS
+            lowerMime == "application/pdf" -> "PDF"
+            lowerMime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "DOCX"
+            lowerMime == "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "PPTX"
+            lowerMime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "XLSX"
+            lowerMime == "application/vnd.ms-excel" -> "XLS"
+            lowerMime == "text/csv" || lowerMime == "text/comma-separated-values" -> "CSV"
+            lowerMime == "image/jpeg" -> "JPG"
+            lowerMime == "image/png" -> "PNG"
+            lowerMime == "image/webp" -> "WEBP"
+            lowerMime == "image/heic" -> "HEIC"
+            lowerMime == "image/heif" -> "HEIF"
+            lowerMime == "video/mp4" -> "MP4"
+            lowerMime == "video/quicktime" -> "MOV"
+            lowerMime.startsWith("image/") -> lowerMime.substringAfter("image/").uppercase(Locale.US)
+            lowerMime.startsWith("video/") -> lowerMime.substringAfter("video/").uppercase(Locale.US)
+            else -> "FILE"
+        }
+    }
+
+    fun resolveViewerKind(ext: String, lowerMime: String): ViewerKind {
+        val upperExt = ext.uppercase(Locale.US)
+        val mime = lowerMime.lowercase(Locale.US)
+        return when {
+            upperExt == "PDF" || mime == "application/pdf" -> ViewerKind.PDF
+            upperExt == "DOCX" ||
+                mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> ViewerKind.DOCX
+            upperExt == "PPTX" ||
+                mime == "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> ViewerKind.PPTX
+            upperExt in setOf("XLSX", "XLS", "CSV") ||
+                mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+                mime == "application/vnd.ms-excel" ||
+                mime == "text/csv" ||
+                mime == "text/comma-separated-values" -> ViewerKind.SPREADSHEET
+            upperExt in setOf("JPG", "JPEG", "PNG", "WEBP", "HEIC", "HEIF") ||
+                mime in setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif") -> ViewerKind.IMAGE
+            upperExt in setOf("MP4", "MOV") ||
+                mime in setOf("video/mp4", "video/quicktime") -> ViewerKind.VIDEO
+            else -> ViewerKind.UNSUPPORTED
+        }
+    }
+
+    fun resolveFidelity(viewerKind: ViewerKind, ext: String): FidelityLevel {
+        return when (viewerKind) {
+            ViewerKind.PDF -> FidelityLevel.FULL
+            ViewerKind.IMAGE -> FidelityLevel.FULL
+            ViewerKind.VIDEO -> if (ext.equals("MOV", ignoreCase = true)) FidelityLevel.PARTIAL else FidelityLevel.FULL
+            ViewerKind.SPREADSHEET -> if (ext.equals("CSV", ignoreCase = true)) FidelityLevel.FULL else FidelityLevel.PARTIAL
+            ViewerKind.DOCX -> FidelityLevel.PARTIAL
+            ViewerKind.PPTX -> FidelityLevel.PARTIAL
+            ViewerKind.UNSUPPORTED -> FidelityLevel.EXCLUDED
+        }
+    }
+
+    fun engineSubtitle(viewerKind: ViewerKind, ext: String): String {
+        return when (viewerKind) {
+            ViewerKind.PDF -> "Native PdfRenderer · Read-Only"
+            ViewerKind.DOCX -> "Local OOXML Document Reader"
+            ViewerKind.PPTX -> "Local OOXML Slide Reader"
+            ViewerKind.SPREADSHEET -> when (ext.uppercase(Locale.US)) {
+                "CSV" -> "Streaming CSV Table Viewer"
+                "XLS" -> "Local BIFF8 Spreadsheet Viewer"
+                else -> "Local OOXML Spreadsheet Viewer"
+            }
+            ViewerKind.IMAGE -> "Native ImageDecoder · Zoomable"
+            ViewerKind.VIDEO -> "Media3 ExoPlayer · Hardware Decode"
+            ViewerKind.UNSUPPORTED -> "Unsupported format"
+        }
+    }
+
+    fun classifyCategory(ext: String, lowerMime: String): FormatCategory {
+        val upper = ext.uppercase(Locale.US)
+        val mime = lowerMime.lowercase(Locale.US)
+        return when {
+            upper == "PDF" || mime.contains("pdf") -> FormatCategory.PDFS
+            upper in setOf("JPG", "JPEG", "PNG", "WEBP", "HEIC", "HEIF", "GIF", "BMP", "SVG") ||
+                mime.startsWith("image/") -> FormatCategory.IMAGES
+            upper in setOf("XLS", "XLSX", "CSV", "ODS") ||
+                mime.contains("spreadsheet") || mime.contains("excel") || mime.contains("csv") -> FormatCategory.SHEETS
+            upper in setOf("PPT", "PPTX", "ODP", "KEY") ||
+                mime.contains("presentation") || mime.contains("powerpoint") -> FormatCategory.SLIDES
+            upper in setOf("DOC", "DOCX", "TXT", "MD", "RTF", "ODT") ||
+                mime.contains("word") || mime.startsWith("text/") -> FormatCategory.DOCUMENTS
+            upper in setOf("MP4", "MOV", "MKV", "WEBM", "AVI") ||
+                mime.startsWith("video/") -> FormatCategory.VIDEOS
+            upper in setOf("MP3", "FLAC", "WAV", "M4A", "OGG", "AAC") ||
+                mime.startsWith("audio/") -> FormatCategory.AUDIO
+            upper in setOf("EPUB", "MOBI", "AZW3") -> FormatCategory.EBOOKS
             else -> FormatCategory.OTHER
         }
     }
@@ -413,6 +415,21 @@ object FileRepository {
         if (millis <= 0L) return "Local"
         return synchronized(shortDateFormat) {
             shortDateFormat.format(Date(millis))
+        }
+    }
+
+    fun formatRelativeTime(millis: Long): String {
+        if (millis <= 0L) return "Local"
+        val delta = (System.currentTimeMillis() - millis).coerceAtLeast(0L)
+        val minutes = delta / 60_000L
+        val hours = minutes / 60L
+        val days = hours / 24L
+        return when {
+            minutes < 1L -> "Just now"
+            minutes < 60L -> "${minutes}m ago"
+            hours < 24L -> "${hours}h ago"
+            days < 7L -> "${days}d ago"
+            else -> formatDate(millis)
         }
     }
 

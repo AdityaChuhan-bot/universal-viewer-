@@ -7,21 +7,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.FidelityLevel
@@ -47,23 +48,30 @@ import com.example.ui.theme.MonoSmallStyle
 import com.example.ui.theme.UniversalTheme
 import dev.chrisbanes.haze.hazeSource
 
-private val recentFilters = listOf("ALL" to "All", "PINNED" to "Pinned", "PDF" to "PDFs", "UNSUPPORTED" to "Unsupported")
+private val recentFilters = listOf(
+    "ALL" to "All",
+    "PINNED" to "Pinned",
+    "SUPPORTED" to "Supported",
+    "UNSUPPORTED" to "Unsupported",
+)
 
 @Composable
 fun RecentFilesScreen(
     uiState: UniversalUiState,
     onSelectFilter: (String) -> Unit,
     onTogglePin: (String) -> Unit,
+    onRemoveRecent: (String) -> Unit,
+    onOpenFilePicker: () -> Unit,
     onOpenFile: (ViewerFileItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val extras = UniversalTheme.extras
     val contentHazeState = LocalContentHazeState.current
-    val filtered = remember(uiState.orderedRecentFiles, uiState.recentFilter) {
-        val base = uiState.orderedRecentFiles
+    val filtered = remember(uiState.recentFiles, uiState.recentFilter) {
+        val base = uiState.recentFiles.sortedByDescending { it.isPinned }
         when (uiState.recentFilter) {
             "PINNED" -> base.filter { it.isPinned }
-            "PDF" -> base.filter { it.isPdf }
+            "SUPPORTED" -> base.filter { it.isSupportedRenderer }
             "UNSUPPORTED" -> base.filter { it.fidelity == FidelityLevel.EXCLUDED }
             else -> base
         }
@@ -120,12 +128,37 @@ fun RecentFilesScreen(
             item {
                 GlassCard(shape = RoundedCornerShape(20.dp)) {
                     if (filtered.isEmpty()) {
-                        Text(
-                            text = "No files in this filter yet.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(20.dp),
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = if (uiState.recentFiles.isEmpty()) {
+                                    "No recent files yet"
+                                } else {
+                                    "No files in this filter"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Files you open via SAF or Android Share / Open With will appear here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            if (uiState.recentFiles.isEmpty()) {
+                                Button(
+                                    onClick = onOpenFilePicker,
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text("Open File")
+                                }
+                            }
+                        }
                     } else {
                         filtered.forEachIndexed { index, file ->
                             Row(
@@ -152,7 +185,11 @@ fun RecentFilesScreen(
                                         Icon(
                                             imageVector = iconForFile(file),
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
+                                            tint = if (file.isAccessible) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.error
+                                            },
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
@@ -160,14 +197,22 @@ fun RecentFilesScreen(
                                         Text(
                                             text = file.name,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = if (file.isAccessible) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
                                             text = file.homeMetaSummary(),
                                             style = MonoSmallStyle,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (file.isAccessible) {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            } else {
+                                                MaterialTheme.colorScheme.error
+                                            },
                                             maxLines = 1,
                                         )
                                     }
@@ -175,13 +220,12 @@ fun RecentFilesScreen(
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     GlassFidelityBadge(fidelity = file.fidelity, compact = true)
-                                    Spacer(modifier = Modifier.width(2.dp))
                                     Box(
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            .size(38.dp)
                                             .minimumInteractiveComponentSize()
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable { onTogglePin(file.id) }
@@ -196,6 +240,22 @@ fun RecentFilesScreen(
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
                                             },
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onRemoveRecent(file.id) }
+                                            .testTag("remove_recent_${file.id}"),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Remove from recent files",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }

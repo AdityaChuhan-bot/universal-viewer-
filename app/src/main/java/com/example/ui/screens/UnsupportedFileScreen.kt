@@ -22,7 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -53,7 +53,7 @@ import dev.chrisbanes.haze.hazeSource
 fun UnsupportedFileScreen(
     file: ViewerFileItem,
     onBack: () -> Unit,
-    onPickPdf: () -> Unit,
+    onPickAnotherFile: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val extras = UniversalTheme.extras
@@ -103,16 +103,23 @@ fun UnsupportedFileScreen(
                     }
 
                     Text(
-                        text = "Unsupported — no renderer yet",
+                        text = "Unsupported File Format",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
                     )
 
                     Text(
-                        text = "No native renderer is enabled for .${file.extension.lowercase()} (${file.category.label}) in this build. Only PDF documents currently render natively via Android PdfRenderer.",
+                        text = "Universal Viewer does not include a renderer for .${file.extension.lowercase()} files. Your file was not modified.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+
+                    Text(
+                        text = "Supported: PDF · DOCX · PPTX · XLSX · XLS · CSV · JPG · PNG · WEBP · HEIC · MP4 · MOV",
+                        style = MonoSmallStyle,
+                        color = MaterialTheme.colorScheme.primary,
                         textAlign = TextAlign.Center,
                     )
 
@@ -130,7 +137,7 @@ fun UnsupportedFileScreen(
                         InfoDetailRow("MIME Type", file.mimeType ?: "Unknown")
                         InfoDetailRow("Size", file.sizeLabel)
                         InfoDetailRow("Modified", file.dateLabel)
-                        InfoDetailRow("Source", if (file.uriString != null) "Android SAF" else "Local Workspace")
+                        InfoDetailRow("Access", if (file.isAccessible) "Read-Only Local" else "Unavailable")
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -156,7 +163,7 @@ fun UnsupportedFileScreen(
                         }
 
                         Button(
-                            onClick = onPickPdf,
+                            onClick = onPickAnotherFile,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
@@ -166,16 +173,16 @@ fun UnsupportedFileScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .testTag("unsupported_pick_pdf_button"),
+                                .testTag("unsupported_pick_file_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.PictureAsPdf,
+                                imageVector = Icons.Outlined.FolderOpen,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Open PDF",
+                                text = "Open File",
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }
