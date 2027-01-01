@@ -58,6 +58,7 @@ import com.example.ui.components.LocalBackdropHazeState
 import com.example.ui.components.LocalContentHazeState
 import com.example.ui.components.TopLevelTab
 import com.example.ui.screens.DocxViewerScreen
+import com.example.ui.screens.EpubViewerScreen
 import com.example.ui.screens.FileBrowserScreen
 import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.ImageViewerScreen
@@ -86,6 +87,7 @@ object AppRoutes {
     const val IMAGE_VIEWER = "image_viewer/{fileId}"
     const val VIDEO_VIEWER = "video_viewer/{fileId}"
     const val TEXT_VIEWER = "text_viewer/{fileId}"
+    const val EPUB_VIEWER = "epub_viewer/{fileId}"
     const val UNSUPPORTED_VIEWER = "unsupported/{fileId}"
 
     fun routeForFile(file: ViewerFileItem): String {
@@ -98,6 +100,7 @@ object AppRoutes {
             ViewerKind.IMAGE -> "image_viewer/$encoded"
             ViewerKind.VIDEO, ViewerKind.AUDIO -> "video_viewer/$encoded"
             ViewerKind.TEXT -> "text_viewer/$encoded"
+            ViewerKind.EPUB -> "epub_viewer/$encoded"
             ViewerKind.UNSUPPORTED -> "unsupported/$encoded"
         }
     }
@@ -433,6 +436,18 @@ fun UniversalViewerApp(
                             ?: indexedFiles.firstOrNull { it.id == fileId }
                             ?: viewModel.findFileById(fileId)
                         if (file != null) TextViewerScreen(file, onBack = { navController.popBackStack() })
+                        else MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
+                    }
+
+                    composable(
+                        route = AppRoutes.EPUB_VIEWER,
+                        arguments = listOf(navArgument("fileId") { type = NavType.StringType }),
+                    ) { entry ->
+                        val fileId = Uri.decode(entry.arguments?.getString("fileId").orEmpty())
+                        val file = recentFiles.firstOrNull { it.id == fileId }
+                            ?: indexedFiles.firstOrNull { it.id == fileId }
+                            ?: viewModel.findFileById(fileId)
+                        if (file != null) EpubViewerScreen(file, onBack = { navController.popBackStack() }, onChapterChanged = { chapter, total -> viewModel.updateDocumentProgress(file.id, chapter, total) })
                         else MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
                     }
 

@@ -43,6 +43,7 @@ A lightweight, fast, local-first Android file viewer built with **Kotlin**, **Je
   - **Video (`MP4`, `MOV`, `MKV`, `WEBM`, `3GP`, `M4V`)**: **Media3 ExoPlayer** using device codecs with decoder fallback with custom Liquid Glass controls, seek bar, ±10s skip, playback speed selector, mute toggle, fullscreen mode, and automatic lifecycle pause/release.
   - **Audio (`MP3`, `M4A`, `WAV`, `FLAC`, `OGG`, `OPUS`, `AAC`)**: Local playback, seek, playback speed and audio focus; playback pauses on leaving the app. Codec support depends on device.
   - **Text (`TXT`, `MD`, `JSON`, `XML`, logs and common source files)**: Read-only source preview with Unicode/BOM detection, selectable text, line numbers, search and adjustable font size. Preview bounded to 1 MiB / 12,000 rows; no code is executed.
+  - **EPUB**: Basic DRM-free chapter text reader honoring package spine order with chapter navigation, adjustable text size, selection and resume. No external resources or scripts are loaded; images and complex styling are not reproduced.
   - **Unsupported Formats**: Clear, honest fallback view with file metadata and quick picker to open another file.
 - **Persistent Recent Files & Mounted Folders**: Remembers SAF folder grants and recently opened file URIs locally in Jetpack DataStore, automatically detecting moved, deleted, or permission-expired files.
 - **Liquid Glass Appearance System**: Light, Dark, and System themes, 6 accent color presets, and 3 glass material modes (Subtle, Frosted, Clear).
@@ -53,7 +54,7 @@ A lightweight, fast, local-first Android file viewer built with **Kotlin**, **Je
 - **Windows Desktop Client**: Shared architectural split between parsing/rendering engines and platform UI shells.
 - **iOS Client**: Optional future implementation mirroring the read-only local viewer model.
 - **Richer Office Layout Fidelity**: Complex Word floating textboxes/SmartArt, PPTX custom vector shapes/charts, and XLSX formula recalculation.
-- **Additional Formats**: EPUB reader, animated GIF playback, legacy Word/PowerPoint files.
+- **Additional Formats**: Animated GIF playback, legacy Word/PowerPoint files.
 
 ---
 
@@ -69,6 +70,7 @@ A lightweight, fast, local-first Android file viewer built with **Kotlin**, **Je
 | Video | `MP4`, `MOV`, `MKV`, `WEBM`, `3GP`, `M4V` | AndroidX Media3 — seek, speed, mute, fullscreen; device codec availability |
 | Audio | `MP3`, `M4A`, `WAV`, `FLAC`, `OGG`, `OPUS`, `AAC` | AndroidX Media3 — local playback and audio focus |
 | Text | `TXT`, `MD`, `JSON`, `XML`, common source files | Bounded source preview, search, selectable text and line numbering |
+| E-books | `EPUB` (DRM-free) | Bounded text-only chapter reader, resume and chapter picker |
 | Other | Any other extension | Explicit unsupported-format screen (read-only metadata) |
 
 ---

@@ -243,6 +243,7 @@ object FileRepository {
                 ViewerKind.VIDEO -> FormatCategory.VIDEOS
                 ViewerKind.AUDIO -> FormatCategory.AUDIO
                 ViewerKind.TEXT -> FormatCategory.DOCUMENTS
+                ViewerKind.EPUB -> FormatCategory.EBOOKS
                 ViewerKind.UNSUPPORTED -> classifyCategory(ext, lowerMime)
             },
             viewerKind = viewerKind,
@@ -304,6 +305,7 @@ object FileRepository {
             ViewerKind.VIDEO -> FormatCategory.VIDEOS
                 ViewerKind.AUDIO -> FormatCategory.AUDIO
                 ViewerKind.TEXT -> FormatCategory.DOCUMENTS
+                ViewerKind.EPUB -> FormatCategory.EBOOKS
             ViewerKind.UNSUPPORTED -> classifyCategory(ext, lowerMime)
         }
         val fidelity = resolveFidelity(viewerKind, ext)
@@ -364,6 +366,7 @@ object FileRepository {
             lowerMime == "video/x-matroska" -> "MKV"
             lowerMime == "video/webm" -> "WEBM"
             lowerMime == "video/3gpp" -> "3GP"
+            lowerMime == "application/epub+zip" -> "EPUB"
             lowerMime == "application/json" -> "JSON"
             lowerMime in setOf("application/xml", "text/xml") -> "XML"
             lowerMime == "text/markdown" -> "MD"
@@ -385,6 +388,7 @@ object FileRepository {
             "JPG", "JPEG", "PNG", "WEBP", "HEIC", "HEIF", "GIF", "BMP" -> ViewerKind.IMAGE
             "MP4", "MOV", "MKV", "WEBM", "3GP", "M4V" -> ViewerKind.VIDEO
             "MP3", "M4A", "WAV", "FLAC", "OGG", "OPUS", "AAC" -> ViewerKind.AUDIO
+            "EPUB" -> ViewerKind.EPUB
             "TXT", "MD", "MARKDOWN", "JSON", "XML", "LOG", "INI", "YAML", "YML", "HTML", "HTM", "CSS", "JS", "KT", "JAVA", "PY" -> ViewerKind.TEXT
             else -> null
         }
@@ -397,6 +401,7 @@ object FileRepository {
             "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/bmp", "image/x-ms-bmp" -> ViewerKind.IMAGE
             "video/mp4", "video/quicktime", "video/x-matroska", "video/webm", "video/3gpp" -> ViewerKind.VIDEO
             "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav", "audio/wave", "audio/ogg", "application/ogg", "audio/aac", "audio/opus" -> ViewerKind.AUDIO
+            "application/epub+zip" -> ViewerKind.EPUB
             "text/plain", "text/markdown", "application/json", "application/xml", "text/xml", "text/html", "text/css", "application/javascript", "text/javascript", "application/x-yaml", "text/yaml" -> ViewerKind.TEXT
             else -> ViewerKind.UNSUPPORTED
         }
@@ -408,6 +413,7 @@ object FileRepository {
             ViewerKind.IMAGE -> if (ext.equals("GIF", ignoreCase = true)) FidelityLevel.BASIC else FidelityLevel.FULL
             ViewerKind.VIDEO -> if (ext.equals("MP4", ignoreCase = true)) FidelityLevel.FULL else FidelityLevel.PARTIAL
             ViewerKind.AUDIO -> FidelityLevel.PARTIAL
+            ViewerKind.EPUB -> FidelityLevel.BASIC
             ViewerKind.TEXT -> if (ext.equals("TXT", ignoreCase = true)) FidelityLevel.FULL else FidelityLevel.BASIC
             ViewerKind.SPREADSHEET -> if (ext.equals("CSV", ignoreCase = true)) FidelityLevel.FULL else FidelityLevel.PARTIAL
             ViewerKind.DOCX -> FidelityLevel.PARTIAL
@@ -430,6 +436,7 @@ object FileRepository {
             ViewerKind.VIDEO -> "Media3 ExoPlayer · Device codecs"
             ViewerKind.AUDIO -> "Media3 ExoPlayer · Local audio"
             ViewerKind.TEXT -> "Text source · Read-only"
+            ViewerKind.EPUB -> "EPUB chapter text · Read-only"
             ViewerKind.UNSUPPORTED -> "Unsupported format"
         }
     }
