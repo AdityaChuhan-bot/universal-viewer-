@@ -376,6 +376,8 @@ class PdfDocumentSession(
             // are not misclassified as password-protected PDF prompts.
             val pfd = try {
                 openParcelFileDescriptor()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: SecurityException) {
                 _state.value = PdfSessionState(
                     status = PdfOpenStatus.Error(

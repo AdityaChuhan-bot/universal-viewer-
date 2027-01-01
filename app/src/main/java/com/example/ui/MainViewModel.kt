@@ -104,6 +104,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val recentFilesRestored: StateFlow<Boolean> = _recentFilesRestored
     private val recentsLoaded = CompletableDeferred<Unit>()
     private var directoryJob: Job? = null
+    private val folderIndexJobs = mutableMapOf<String, Job>()
     private val _toaster = MutableStateFlow<Pair<String, String>?>(null)
 
     private val freeStorageLabel = FileRepository.getAvailableStorageLabel()
@@ -117,21 +118,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val prefs = prefsRepo.preferencesFlow.first()
 
-            // Restore persisted recent files and verify local read accessibility without modifying files
-            if (prefs.persistedRecentFiles.isNotEmpty()) {
-                val restored = withContext(Dispatchers.IO) {
-                    val ctx = getApplication<Application>().applicationContext
-                    prefs.persistedRecentFiles.map { rec ->
-                        val provisional = FileRepository.fromPersistedRecent(rec, isAccessible = true)
-                        val accessible = FileRepository.checkFileAccessible(ctx, provisional)
-                        provisional.copy(isAccessible = accessible)
-                    }
-                }
-                _recentFiles.value = restored
-            }
-
+            // Restore metadata first so incoming files never wait on slow document providers.
+            val restored = prefs.persistedRecentFiles.map { FileRepository.fromPersistedRecent(it, isAccessible = true) }
+            _recentFiles.value = restored
             _recentFilesRestored.value = true
             recentsLoaded.complete(Unit)
+            viewModelScope.launch {
+                for (file in restored) {
+                    val accessible = withContext(Dispatchers.IO) { FileRepository.checkFileAccessible(getApplication(), file) }
+                    _recentFiles.update { files ->
+                        files.map { if (it.id == file.id && it.openedAtMillis == file.openedAtMillis) it.copy(isAccessible = accessible) else it }
+                    }
+                }
+            }
 
             // Restore persisted SAF folder mounts across restarts
             prefs.mountedSafTreeUris.forEach { uriStr ->
@@ -402,6 +401,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeMountedFolder(folder: BrowserFolder) {
         val treeUri = folder.safTreeUri ?: return
         if (_browserState.value.safStack.any { it.safTreeUri == treeUri }) directoryJob?.cancel()
+        folderIndexJobs.remove(treeUri)?.cancel()
         viewModelScope.launch {
             prefsRepo.removeSafTreeUri(treeUri)
             val removedTree = Uri.parse(treeUri)
@@ -697,6 +697,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 listing.files + current.filterNot { it.id in incomingIds }
             }
         }
+        if (listing.isAccessible) scheduleFolderIndex(treeUri, listing.folders)
         if (persist) {
             prefsRepo.addSafTreeUri(treeUri.toString())
         }
@@ -718,6 +719,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 "Mounted $folderName (${listing.folders.size} folders, ${listing.files.size} files)",
                 "SAF",
             )
+        }
+    }
+
+    /** Index nested directories only within user-granted SAF trees, with strict work bounds. */
+    private fun scheduleFolderIndex(treeUri: Uri, subfolders: List<BrowserFolder>) {
+        val treeKey = treeUri.toString()
+        folderIndexJobs.remove(treeKey)?.cancel()
+        folderIndexJobs[treeKey] = viewModelScope.launch {
+            val queue = ArrayDeque(subfolders.take(250))
+            val visited = mutableSetOf<String>()
+            val found = mutableListOf<ViewerFileItem>()
+            var scannedFiles = 0
+            while (queue.isNotEmpty() && visited.size < 250 && scannedFiles < 5_000) {
+                val folder = queue.removeFirst()
+                val docId = folder.safDocumentId ?: continue
+                if (!visited.add(docId)) continue
+                val listing = withContext(Dispatchers.IO) {
+                    FileRepository.listSafDirectory(getApplication(), treeUri, docId, folder.id)
+                }
+                found.addAll(listing.files.take(5_000 - scannedFiles))
+                scannedFiles += listing.files.size
+                val remainingFolders = (250 - visited.size - queue.size).coerceAtLeast(0)
+                queue.addAll(listing.folders.take(remainingFolders))
+                if (found.size >= 100 || queue.isEmpty() || scannedFiles >= 5_000) {
+                    val batch = found.toList()
+                    val ids = batch.mapTo(HashSet()) { it.id }
+                    _indexedSafFiles.update { previous -> batch + previous.filterNot { it.id in ids } }
+                    found.clear()
+                }
+            }
         }
     }
 

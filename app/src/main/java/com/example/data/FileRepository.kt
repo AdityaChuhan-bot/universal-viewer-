@@ -226,7 +226,7 @@ object FileRepository {
         isAccessible: Boolean,
     ): ViewerFileItem {
         val lowerMime = record.mimeType.orEmpty().lowercase(Locale.US)
-        val ext = record.extension.uppercase(Locale.US)
+        val ext = extractExtension(record.name, lowerMime).takeUnless { it == "FILE" } ?: record.extension.uppercase(Locale.US)
         val viewerKind = resolveViewerKind(ext, lowerMime)
         val fidelity = resolveFidelity(viewerKind, ext)
         return ViewerFileItem(
@@ -234,7 +234,15 @@ object FileRepository {
             name = record.name,
             extension = ext,
             mimeType = record.mimeType,
-            category = classifyCategory(ext, lowerMime),
+            category = when (viewerKind) {
+                ViewerKind.PDF -> FormatCategory.PDFS
+                ViewerKind.DOCX -> FormatCategory.DOCUMENTS
+                ViewerKind.PPTX -> FormatCategory.SLIDES
+                ViewerKind.SPREADSHEET -> FormatCategory.SHEETS
+                ViewerKind.IMAGE -> FormatCategory.IMAGES
+                ViewerKind.VIDEO -> FormatCategory.VIDEOS
+                ViewerKind.UNSUPPORTED -> classifyCategory(ext, lowerMime)
+            },
             viewerKind = viewerKind,
             fidelity = fidelity,
             sizeLabel = formatBytes(record.sizeBytes),

@@ -62,10 +62,12 @@ object SafeArchiveSupport {
         maxEntries: Int = MAX_ZIP_ENTRIES,
         maxSingleEntryBytes: Int = MAX_SINGLE_ENTRY_BYTES,
         maxTotalBytes: Int = MAX_TOTAL_UNCOMPRESSED_BYTES,
+        maxScannedBytes: Long = 128L * 1024 * 1024,
     ): Map<String, ByteArray> {
         val result = LinkedHashMap<String, ByteArray>()
         var totalEntries = 0
         var totalBytesRead = 0L
+        var scannedBytes = 0L
         val buffer = ByteArray(8192)
 
         ZipInputStream(inputStream).use { zis ->
@@ -75,35 +77,27 @@ object SafeArchiveSupport {
                 if (totalEntries > maxEntries) {
                     throw IOException("Archive exceeds safe entry limit ($maxEntries entries).")
                 }
-                if (entry.isDirectory) {
-                    zis.closeEntry()
-                    continue
-                }
-
                 val normalized = normalizeZipPath(entry.name)
-                if (normalized == null) {
-                    zis.closeEntry()
-                    continue
-                }
-
-                if (entryFilter(normalized)) {
-                    val out = ByteArrayOutputStream()
-                    var entryBytes = 0L
-                    while (true) {
-                        val read = zis.read(buffer)
-                        if (read <= 0) break
+                val selected = !entry.isDirectory && normalized != null && entryFilter(normalized)
+                val out = if (selected) ByteArrayOutputStream() else null
+                var entryBytes = 0L
+                // ZipInputStream.closeEntry() inflates skipped content too. Count it explicitly,
+                // so a huge ignored entry cannot bypass the work limit and hang the viewer.
+                while (true) {
+                    val read = zis.read(buffer)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    scannedBytes += read
+                    if (scannedBytes > maxScannedBytes) throw IOException("Archive exceeds safe scan size limit.")
+                    if (out != null) {
                         entryBytes += read
                         totalBytesRead += read
-                        if (entryBytes > maxSingleEntryBytes) {
-                            throw IOException("Archive entry '$normalized' exceeds safe memory limit.")
-                        }
-                        if (totalBytesRead > maxTotalBytes) {
-                            throw IOException("Archive exceeds safe decompressed size limit (${maxTotalBytes / (1024 * 1024)} MB).")
-                        }
+                        if (entryBytes > maxSingleEntryBytes) throw IOException("Archive entry '$normalized' exceeds safe memory limit.")
+                        if (totalBytesRead > maxTotalBytes) throw IOException("Archive exceeds safe decompressed size limit (${maxTotalBytes / (1024 * 1024)} MB).")
                         out.write(buffer, 0, read)
                     }
-                    result[normalized] = out.toByteArray()
                 }
+                if (out != null && normalized != null) result[normalized] = out.toByteArray()
                 zis.closeEntry()
             }
         }

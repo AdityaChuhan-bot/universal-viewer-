@@ -105,7 +105,7 @@ object DocxDocumentEngine {
                             truncated = true
                             break
                         }
-                        val parsed = parseParagraph(parser, rels, entries, imageCount < MAX_IMAGES)
+                        val parsed = parseParagraph(parser, rels, entries, (MAX_IMAGES - imageCount).coerceAtLeast(0))
                         for (block in parsed) {
                             if (blocks.size >= MAX_BLOCKS) {
                                 truncated = true
@@ -154,7 +154,7 @@ object DocxDocumentEngine {
         parser: XmlPullParser,
         rels: Map<String, String>,
         entries: Map<String, ByteArray>,
-        allowImages: Boolean,
+        remainingImages: Int,
     ): List<DocxBlock> {
         val runs = mutableListOf<StyledTextRun>()
         val embeddedImages = mutableListOf<DocxBlock.EmbeddedImage>()
@@ -222,7 +222,7 @@ object DocxDocumentEngine {
                             depth-- // readElementText consumes END_TAG
                             runText.append(text)
                         }
-                        "blip" -> if (allowImages) {
+                        "blip" -> if (embeddedImages.size < remainingImages) {
                             val relId = attrVal(parser, "embed") ?: attrVal(parser, "link")
                             val target = relId?.let { rels[it] }
                             val resolved = target?.let { SafeArchiveSupport.resolveRelativeTarget("word", it) }

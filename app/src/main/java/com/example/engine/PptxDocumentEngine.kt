@@ -78,12 +78,15 @@ object PptxDocumentEngine {
                             val cx = attrVal(parser, "cx")?.toFloatOrNull()
                             val cy = attrVal(parser, "cy")?.toFloatOrNull()
                             if (cx != null && cy != null && cy > 0f) {
-                                aspectRatio = (cx / cy).coerceIn(1.0f, 2.4f)
+                                aspectRatio = (cx / cy).coerceIn(0.4f, 2.4f)
                             }
                         }
                         "sldId" -> {
-                            val rId = attrVal(parser, "id")
-                            val target = rId?.let { presRels[it] }
+                            // p:sldId also has a numeric, unqualified id. Resolve the relationship id,
+                            // not that numeric id, for correct ordering of edited/rearranged slides.
+                            val target = (0 until parser.attributeCount)
+                                .filter { parser.getAttributeName(it) == "id" }
+                                .firstNotNullOfOrNull { presRels[parser.getAttributeValue(it)] }
                             val resolved = target?.let { SafeArchiveSupport.resolveRelativeTarget("ppt", it) }
                             if (resolved != null && entries.containsKey(resolved)) {
                                 orderedSlidePaths.add(resolved)
