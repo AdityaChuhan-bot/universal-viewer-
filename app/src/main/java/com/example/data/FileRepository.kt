@@ -70,7 +70,7 @@ object FileRepository {
                 return File(path).let { it.exists() && it.canRead() }
             }
             return try {
-                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+                context.contentResolver.openInputStream(uri)?.use { true } ?: false
             } catch (_: Exception) {
                 false
             }
@@ -168,7 +168,7 @@ object FileRepository {
         uri: Uri,
         explicitMimeType: String? = null,
     ): ViewerFileItem {
-        var displayName = "Document"
+        var displayName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "Document" } ?: "Document"
         var sizeBytes = 0L
         var lastModified = System.currentTimeMillis()
         var localPath: String? = null
@@ -204,8 +204,10 @@ object FileRepository {
             }
         }
 
-        val mime = explicitMimeType?.takeIf { it.isNotBlank() && it != "*/*" }
-            ?: runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+        val providerMime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        val mime = listOf(providerMime, explicitMimeType).firstOrNull {
+            !it.isNullOrBlank() && it != "*/*" && it != "application/octet-stream"
+        }.orEmpty()
 
         return buildFileItem(
             uriString = uri.toString(),
@@ -224,7 +226,7 @@ object FileRepository {
         isAccessible: Boolean,
     ): ViewerFileItem {
         val lowerMime = record.mimeType.orEmpty().lowercase(Locale.US)
-        val ext = record.extension.uppercase(Locale.US)
+        val ext = extractExtension(record.name, lowerMime).takeUnless { it == "FILE" } ?: record.extension.uppercase(Locale.US)
         val viewerKind = resolveViewerKind(ext, lowerMime)
         val fidelity = resolveFidelity(viewerKind, ext)
         return ViewerFileItem(
@@ -232,7 +234,15 @@ object FileRepository {
             name = record.name,
             extension = ext,
             mimeType = record.mimeType,
-            category = classifyCategory(ext, lowerMime),
+            category = when (viewerKind) {
+                ViewerKind.PDF -> FormatCategory.PDFS
+                ViewerKind.DOCX -> FormatCategory.DOCUMENTS
+                ViewerKind.PPTX -> FormatCategory.SLIDES
+                ViewerKind.SPREADSHEET -> FormatCategory.SHEETS
+                ViewerKind.IMAGE -> FormatCategory.IMAGES
+                ViewerKind.VIDEO -> FormatCategory.VIDEOS
+                ViewerKind.UNSUPPORTED -> classifyCategory(ext, lowerMime)
+            },
             viewerKind = viewerKind,
             fidelity = fidelity,
             sizeLabel = formatBytes(record.sizeBytes),
@@ -282,8 +292,16 @@ object FileRepository {
     ): ViewerFileItem {
         val lowerMime = mimeType.lowercase(Locale.US)
         val ext = extractExtension(displayName, lowerMime)
-        val category = classifyCategory(ext, lowerMime)
         val viewerKind = resolveViewerKind(ext, lowerMime)
+        val category = when (viewerKind) {
+            ViewerKind.PDF -> FormatCategory.PDFS
+            ViewerKind.DOCX -> FormatCategory.DOCUMENTS
+            ViewerKind.PPTX -> FormatCategory.SLIDES
+            ViewerKind.SPREADSHEET -> FormatCategory.SHEETS
+            ViewerKind.IMAGE -> FormatCategory.IMAGES
+            ViewerKind.VIDEO -> FormatCategory.VIDEOS
+            ViewerKind.UNSUPPORTED -> classifyCategory(ext, lowerMime)
+        }
         val fidelity = resolveFidelity(viewerKind, ext)
         val stableId = "doc_${(uriString ?: localFilePath ?: displayName).hashCode()}"
 
@@ -317,7 +335,7 @@ object FileRepository {
         val fromName = displayName.substringAfterLast('.', "")
             .takeIf { it.isNotBlank() && it != displayName && it.length <= 10 }
             ?.uppercase(Locale.US)
-        if (fromName != null) return fromName
+        if (fromName != null && resolveViewerKind(fromName, "") != ViewerKind.UNSUPPORTED) return fromName
 
         return when {
             lowerMime == "application/pdf" -> "PDF"
@@ -335,28 +353,30 @@ object FileRepository {
             lowerMime == "video/quicktime" -> "MOV"
             lowerMime.startsWith("image/") -> lowerMime.substringAfter("image/").uppercase(Locale.US)
             lowerMime.startsWith("video/") -> lowerMime.substringAfter("video/").uppercase(Locale.US)
-            else -> "FILE"
+            else -> fromName ?: "FILE"
         }
     }
 
     fun resolveViewerKind(ext: String, lowerMime: String): ViewerKind {
         val upperExt = ext.uppercase(Locale.US)
         val mime = lowerMime.lowercase(Locale.US)
-        return when {
-            upperExt == "PDF" || mime == "application/pdf" -> ViewerKind.PDF
-            upperExt == "DOCX" ||
-                mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> ViewerKind.DOCX
-            upperExt == "PPTX" ||
-                mime == "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> ViewerKind.PPTX
-            upperExt in setOf("XLSX", "XLS", "CSV") ||
-                mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
-                mime == "application/vnd.ms-excel" ||
-                mime == "text/csv" ||
-                mime == "text/comma-separated-values" -> ViewerKind.SPREADSHEET
-            upperExt in setOf("JPG", "JPEG", "PNG", "WEBP", "HEIC", "HEIF") ||
-                mime in setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif") -> ViewerKind.IMAGE
-            upperExt in setOf("MP4", "MOV") ||
-                mime in setOf("video/mp4", "video/quicktime") -> ViewerKind.VIDEO
+        val extensionKind = when (upperExt) {
+            "PDF" -> ViewerKind.PDF
+            "DOCX" -> ViewerKind.DOCX
+            "PPTX" -> ViewerKind.PPTX
+            "XLSX", "XLS", "CSV" -> ViewerKind.SPREADSHEET
+            "JPG", "JPEG", "PNG", "WEBP", "HEIC", "HEIF" -> ViewerKind.IMAGE
+            "MP4", "MOV" -> ViewerKind.VIDEO
+            else -> null
+        }
+        return extensionKind ?: when (mime) {
+            "application/pdf" -> ViewerKind.PDF
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> ViewerKind.DOCX
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> ViewerKind.PPTX
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel",
+            "text/csv", "text/comma-separated-values" -> ViewerKind.SPREADSHEET
+            "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif" -> ViewerKind.IMAGE
+            "video/mp4", "video/quicktime" -> ViewerKind.VIDEO
             else -> ViewerKind.UNSUPPORTED
         }
     }

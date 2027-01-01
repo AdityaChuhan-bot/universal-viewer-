@@ -16,12 +16,15 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -67,6 +71,7 @@ import com.example.ui.screens.VideoViewerScreen
 import com.example.ui.theme.MonoSmallStyle
 import com.example.ui.theme.UniversalViewerTheme
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.launch
 
 object AppRoutes {
     const val HOME = "home"
@@ -137,7 +142,7 @@ class MainActivity : ComponentActivity() {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
-                } ?: return null
+                } ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return null
                 PendingExternalFile(uri = uri, mimeType = intent.type)
             }
             else -> null
@@ -153,6 +158,10 @@ fun UniversalViewerApp(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val recentFiles by viewModel.recentFiles.collectAsStateWithLifecycle()
+    val indexedFiles by viewModel.indexedSafFiles.collectAsStateWithLifecycle()
+    val recentFilesRestored by viewModel.recentFilesRestored.collectAsStateWithLifecycle()
+    val coroutineScope = rememberCoroutineScope()
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -194,15 +203,16 @@ fun UniversalViewerApp(
         val incoming = pendingExternalFile ?: return@LaunchedEffect
         val imported = viewModel.importExternalUri(incoming.uri, incoming.mimeType)
         onExternalFileConsumed()
-        navigateToViewer(imported)
+        if (imported != null) navigateToViewer(imported)
     }
 
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri != null) {
-            val imported = viewModel.importExternalUri(uri)
-            navigateToViewer(imported)
+            coroutineScope.launch {
+                viewModel.importExternalUri(uri)?.let(::navigateToViewer)
+            }
         }
     }
 
@@ -210,6 +220,7 @@ fun UniversalViewerApp(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { treeUri: Uri? ->
         if (treeUri != null) {
+            navigateTopLevel(AppRoutes.BROWSE)
             viewModel.importSafFolder(treeUri)
         }
     }
@@ -300,7 +311,9 @@ fun UniversalViewerApp(
                         arguments = listOf(navArgument("fileId") { type = NavType.StringType }),
                     ) { entry ->
                         val fileId = Uri.decode(entry.arguments?.getString("fileId").orEmpty())
-                        val file = viewModel.findFileById(fileId)
+                        val file = recentFiles.firstOrNull { it.id == fileId }
+                            ?: indexedFiles.firstOrNull { it.id == fileId }
+                            ?: viewModel.findFileById(fileId)
                         if (file != null) {
                             PdfViewerScreen(
                                 file = file,
@@ -310,7 +323,7 @@ fun UniversalViewerApp(
                                 },
                             )
                         } else {
-                            LaunchedEffect(fileId) { navController.popBackStack() }
+                            MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
                         }
                     }
 
@@ -319,14 +332,16 @@ fun UniversalViewerApp(
                         arguments = listOf(navArgument("fileId") { type = NavType.StringType }),
                     ) { entry ->
                         val fileId = Uri.decode(entry.arguments?.getString("fileId").orEmpty())
-                        val file = viewModel.findFileById(fileId)
+                        val file = recentFiles.firstOrNull { it.id == fileId }
+                            ?: indexedFiles.firstOrNull { it.id == fileId }
+                            ?: viewModel.findFileById(fileId)
                         if (file != null) {
                             DocxViewerScreen(
                                 file = file,
                                 onBack = { navController.popBackStack() },
                             )
                         } else {
-                            LaunchedEffect(fileId) { navController.popBackStack() }
+                            MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
                         }
                     }
 
@@ -335,7 +350,9 @@ fun UniversalViewerApp(
                         arguments = listOf(navArgument("fileId") { type = NavType.StringType }),
                     ) { entry ->
                         val fileId = Uri.decode(entry.arguments?.getString("fileId").orEmpty())
-                        val file = viewModel.findFileById(fileId)
+                        val file = recentFiles.firstOrNull { it.id == fileId }
+                            ?: indexedFiles.firstOrNull { it.id == fileId }
+                            ?: viewModel.findFileById(fileId)
                         if (file != null) {
                             PptxViewerScreen(
                                 file = file,
@@ -345,7 +362,7 @@ fun UniversalViewerApp(
                                 },
                             )
                         } else {
-                            LaunchedEffect(fileId) { navController.popBackStack() }
+                            MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
                         }
                     }
 
@@ -354,14 +371,16 @@ fun UniversalViewerApp(
                         arguments = listOf(navArgument("fileId") { type = NavType.StringType }),
                     ) { entry ->
                         val fileId = Uri.decode(entry.arguments?.getString("fileId").orEmpty())
-                        val file = viewModel.findFileById(fileId)
+                        val file = recentFiles.firstOrNull { it.id == fileId }
+                            ?: indexedFiles.firstOrNull { it.id == fileId }
+                            ?: viewModel.findFileById(fileId)
                         if (file != null) {
                             SpreadsheetViewerScreen(
                                 file = file,
                                 onBack = { navController.popBackStack() },
                             )
                         } else {
-                            LaunchedEffect(fileId) { navController.popBackStack() }
+                            MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
                         }
                     }
 
@@ -370,14 +389,16 @@ fun UniversalViewerApp(
                         arguments = listOf(navArgument("fileId") { type = NavType.StringType }),
                     ) { entry ->
                         val fileId = Uri.decode(entry.arguments?.getString("fileId").orEmpty())
-                        val file = viewModel.findFileById(fileId)
+                        val file = recentFiles.firstOrNull { it.id == fileId }
+                            ?: indexedFiles.firstOrNull { it.id == fileId }
+                            ?: viewModel.findFileById(fileId)
                         if (file != null) {
                             ImageViewerScreen(
                                 file = file,
                                 onBack = { navController.popBackStack() },
                             )
                         } else {
-                            LaunchedEffect(fileId) { navController.popBackStack() }
+                            MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
                         }
                     }
 
@@ -386,14 +407,16 @@ fun UniversalViewerApp(
                         arguments = listOf(navArgument("fileId") { type = NavType.StringType }),
                     ) { entry ->
                         val fileId = Uri.decode(entry.arguments?.getString("fileId").orEmpty())
-                        val file = viewModel.findFileById(fileId)
+                        val file = recentFiles.firstOrNull { it.id == fileId }
+                            ?: indexedFiles.firstOrNull { it.id == fileId }
+                            ?: viewModel.findFileById(fileId)
                         if (file != null) {
                             VideoViewerScreen(
                                 file = file,
                                 onBack = { navController.popBackStack() },
                             )
                         } else {
-                            LaunchedEffect(fileId) { navController.popBackStack() }
+                            MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
                         }
                     }
 
@@ -402,7 +425,9 @@ fun UniversalViewerApp(
                         arguments = listOf(navArgument("fileId") { type = NavType.StringType }),
                     ) { entry ->
                         val fileId = Uri.decode(entry.arguments?.getString("fileId").orEmpty())
-                        val file = viewModel.findFileById(fileId)
+                        val file = recentFiles.firstOrNull { it.id == fileId }
+                            ?: indexedFiles.firstOrNull { it.id == fileId }
+                            ?: viewModel.findFileById(fileId)
                         if (file != null) {
                             UnsupportedFileScreen(
                                 file = file,
@@ -410,7 +435,7 @@ fun UniversalViewerApp(
                                 onPickAnotherFile = { openDocumentLauncher.launch(arrayOf("*/*")) },
                             )
                         } else {
-                            LaunchedEffect(fileId) { navController.popBackStack() }
+                            MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
                         }
                     }
                 }
@@ -465,6 +490,17 @@ fun UniversalViewerApp(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MissingViewerFile(loading: Boolean, onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (loading) CircularProgressIndicator()
+            Text(if (loading) "Restoring file access…" else "File is no longer available. Open it again from Browse.")
+            Button(onClick = onBack) { Text("Back") }
         }
     }
 }

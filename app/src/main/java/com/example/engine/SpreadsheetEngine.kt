@@ -20,6 +20,7 @@ data class SpreadsheetSheet(
     val columnCount: Int,
     val totalRowsFound: Int,
     val truncated: Boolean = false,
+    val rowNumbers: List<Int> = rows.indices.map { it + 1 },
 )
 
 data class SpreadsheetDocument(
@@ -71,7 +72,7 @@ object SpreadsheetEngine {
         var isFirstChar = true
 
         while (true) {
-            val rawLine = reader.readLine() ?: break
+            val rawLine = readBoundedCsvLine(reader) ?: break
             val line = if (isFirstChar) {
                 isFirstChar = false
                 rawLine.removePrefix("\uFEFF")
@@ -87,6 +88,7 @@ object SpreadsheetEngine {
             var i = 0
             while (i < line.length) {
                 val ch = line[i]
+                if (field.length >= 256 * 1024) throw IOException("CSV cell exceeds safe preview length.")
                 if (inQuotes) {
                     if (ch == '"') {
                         if (i + 1 < line.length && line[i + 1] == '"') {
@@ -103,7 +105,7 @@ object SpreadsheetEngine {
                         '"' -> if (field.isEmpty()) inQuotes = true else field.append(ch)
                         sep -> {
                             if (currentRow.size < MAX_COLS_PER_SHEET) {
-                                currentRow.add(field.toString().trim())
+                                currentRow.add(field.toString())
                             }
                             field.clear()
                         }
@@ -117,24 +119,23 @@ object SpreadsheetEngine {
                 field.append('\n')
             } else {
                 if (currentRow.size < MAX_COLS_PER_SHEET) {
-                    currentRow.add(field.toString().trim())
+                    currentRow.add(field.toString())
                 }
                 field.clear()
-                if (currentRow.any { it.isNotEmpty() }) {
-                    totalRows++
-                    if (rows.size < MAX_ROWS_PER_SHEET) {
-                        val copy = currentRow.toList()
-                        if (copy.size > maxCols) maxCols = copy.size
-                        rows.add(copy)
-                    } else {
-                        truncated = true
-                        break
-                    }
+                totalRows++
+                if (rows.size < MAX_ROWS_PER_SHEET) {
+                    val copy = currentRow.toList()
+                    if (copy.size > maxCols) maxCols = copy.size
+                    rows.add(copy)
+                } else {
+                    truncated = true
+                    break
                 }
                 currentRow.clear()
             }
         }
 
+        if (inQuotes) throw IOException("CSV contains an unterminated quoted field.")
         val sheet = SpreadsheetSheet(
             name = sheetName,
             rows = rows,
@@ -210,6 +211,7 @@ object SpreadsheetEngine {
 
                 val rows = ArrayList<List<String>>(rowLimit)
                 var maxCols = 1
+                val rowNumbers = mutableListOf<Int>()
                 for (r in 0 until rowLimit) {
                     val rowValues = ArrayList<String>(rawCols)
                     var lastNonEmpty = -1
@@ -222,6 +224,7 @@ object SpreadsheetEngine {
                         val trimmed = rowValues.subList(0, lastNonEmpty + 1).toList()
                         if (trimmed.size > maxCols) maxCols = trimmed.size
                         rows.add(trimmed)
+                        rowNumbers.add(r + 1)
                     }
                 }
 
@@ -231,6 +234,7 @@ object SpreadsheetEngine {
                     columnCount = maxCols,
                     totalRowsFound = rawRows,
                     truncated = truncated,
+                    rowNumbers = rowNumbers,
                 )
             }
 
@@ -328,6 +332,8 @@ object SpreadsheetEngine {
         }
 
         val rows = mutableListOf<List<String>>()
+        val rowNumbers = mutableListOf<Int>()
+        var rowNumber = 0
         var maxCols = 1
         var totalRows = 0
         var truncated = false
@@ -350,6 +356,8 @@ object SpreadsheetEngine {
                     when (parser.name) {
                         "row" -> {
                             inRow = true
+                            val declaredRow = attrVal(parser, "r")?.toIntOrNull()
+                            rowNumber = declaredRow?.takeIf { it > rowNumber } ?: (rowNumber + 1)
                             currentRow = mutableMapOf()
                             nextAutoCol = 0
                         }
@@ -372,22 +380,24 @@ object SpreadsheetEngine {
                             val raw = cellValue.toString()
                             val display = when (cellType) {
                                 "s" -> raw.toIntOrNull()?.let { sharedStrings.getOrNull(it) } ?: raw
-                                "b" -> if (raw == "1") "TRUE" else "FALSE"
+                                "b" -> when (raw) { "1" -> "TRUE"; "0" -> "FALSE"; else -> raw }
                                 else -> raw
-                            }.trim()
+                            }
+                            if (display.isNotEmpty() && cellCol >= MAX_COLS_PER_SHEET) truncated = true
                             if (display.isNotEmpty() && cellCol in 0 until MAX_COLS_PER_SHEET) {
                                 currentRow[cellCol] = display
                             }
                             inCell = false
                         }
                         "row" -> if (inRow) {
+                            totalRows = maxOf(totalRows, rowNumber)
                             if (currentRow.isNotEmpty()) {
-                                totalRows++
                                 if (rows.size < MAX_ROWS_PER_SHEET) {
                                     val highestCol = (currentRow.keys.maxOrNull() ?: 0).coerceAtMost(MAX_COLS_PER_SHEET - 1)
                                     val dense = List(highestCol + 1) { col -> currentRow[col].orEmpty() }
                                     if (dense.size > maxCols) maxCols = dense.size
                                     rows.add(dense)
+                                    rowNumbers.add(rowNumber)
                                 } else {
                                     truncated = true
                                 }
@@ -406,6 +416,7 @@ object SpreadsheetEngine {
             columnCount = maxCols,
             totalRowsFound = totalRows,
             truncated = truncated,
+            rowNumbers = rowNumbers,
         )
     }
 
@@ -434,6 +445,24 @@ object SpreadsheetEngine {
             n = (n / 26) - 1
         }
         return sb.toString()
+    }
+
+    // BufferedReader.readLine can allocate an arbitrarily large string for a malformed file.
+    private fun readBoundedCsvLine(reader: BufferedReader): String? {
+        val line = StringBuilder()
+        while (true) {
+            val next = reader.read()
+            if (next == -1) return if (line.isEmpty()) null else line.toString()
+            val ch = next.toChar()
+            if (ch == '\n') return line.toString()
+            if (ch == '\r') {
+                reader.mark(1)
+                if (reader.read() != '\n'.code) reader.reset()
+                return line.toString()
+            }
+            if (line.length >= 1024 * 1024) throw IOException("CSV row exceeds safe preview length.")
+            line.append(ch)
+        }
     }
 
     private fun detectDelimiter(firstLine: String): Char {

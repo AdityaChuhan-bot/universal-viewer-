@@ -12,6 +12,9 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.os.ext.SdkExtensions
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresExtension
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -281,18 +286,48 @@ class PdfDocumentSession(
     }
 
     private suspend fun openParcelFileDescriptor(): ParcelFileDescriptor {
-        return when {
-            uriString != null -> context.contentResolver.openFileDescriptor(Uri.parse(uriString), "r")
-            localFilePath != null -> {
-                val file = File(localFilePath)
-                if (file.exists() && file.canRead()) {
-                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                } else {
-                    throw IOException("This PDF file was moved, deleted, or is no longer accessible.")
+        val uri = uriString?.let(Uri::parse)
+        if (uri == null || uri.scheme.equals("file", ignoreCase = true)) {
+            val path = uri?.path ?: localFilePath ?: throw IOException("No valid PDF file location provided.")
+            val file = File(path)
+            if (!file.isFile || !file.canRead()) throw IOException("This PDF file is no longer accessible.")
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+            ?: throw IOException("Could not open PDF file descriptor.")
+        // PdfRenderer requires a seekable descriptor. Some SAF providers return a pipe.
+        try {
+            Os.lseek(descriptor.fileDescriptor, 0L, OsConstants.SEEK_CUR)
+            return descriptor
+        } catch (_: ErrnoException) {
+            // Copy only the non-seekable stream into private, temporary storage.
+        }
+        val temp = try {
+            File.createTempFile("pdf-preview-", ".pdf", context.cacheDir)
+        } catch (e: Exception) {
+            descriptor.close()
+            throw e
+        }
+        try {
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+                temp.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 512L * 1024 * 1024) throw IOException("PDF exceeds the 512 MB temporary preview limit.")
+                        output.write(buffer, 0, count)
+                    }
                 }
             }
-            else -> throw IOException("No valid PDF file location provided.")
-        } ?: throw IOException("Could not open PDF file descriptor.")
+            return ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY)
+        } finally {
+            // Android retains the opened descriptor even after unlinking the temporary file.
+            temp.delete()
+        }
     }
 
     private fun createNativeBackend(
@@ -341,6 +376,8 @@ class PdfDocumentSession(
             // are not misclassified as password-protected PDF prompts.
             val pfd = try {
                 openParcelFileDescriptor()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: SecurityException) {
                 _state.value = PdfSessionState(
                     status = PdfOpenStatus.Error(
@@ -458,9 +495,8 @@ class PdfDocumentSession(
             keepPages = keepPages,
             alreadyCached = freshCached,
         )
-        if (queue.isEmpty()) return
-
         currentWindowJob?.cancel()
+        if (queue.isEmpty()) return
         currentWindowJob = scope.launch {
             for (pageIndex in queue) {
                 if (_state.value.isClosed) break
@@ -485,6 +521,11 @@ class PdfDocumentSession(
             val startMs = SystemClock.elapsedRealtime()
             try {
                 val (bitmap, ratio) = activeBackend.renderPage(pageIndex, targetWidthPx)
+                // Do not publish a bitmap from a cancelled/outdated visible window.
+                try { currentCoroutineContext().ensureActive() } catch (e: kotlinx.coroutines.CancellationException) {
+                    bitmap.recycle()
+                    throw e
+                }
                 val renderW = targetWidthPx
 
                 val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
@@ -506,6 +547,8 @@ class PdfDocumentSession(
                         )
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Skip individual transient page errors without tearing down the session
             }

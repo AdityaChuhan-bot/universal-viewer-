@@ -131,6 +131,15 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `supported filename wins over a conflicting generic or incorrect MIME`() {
+        assertEquals(ViewerKind.SPREADSHEET, FileRepository.resolveViewerKind("CSV", "application/pdf"))
+        assertEquals(ViewerKind.DOCX, FileRepository.resolveViewerKind("DOCX", "application/octet-stream"))
+        assertEquals("CSV", FileRepository.extractExtension("download.bin", "text/csv"))
+        assertEquals("PPTX", FileRepository.extractExtension("Document", "application/vnd.openxmlformats-officedocument.presentationml.presentation"))
+        assertEquals("ZIP", FileRepository.extractExtension("archive.zip", "application/zip"))
+    }
+
+    @Test
     fun `file classification and byte formatting`() {
         assertEquals(FormatCategory.PDFS, FileRepository.classifyCategory("PDF", "application/pdf"))
         assertEquals(FormatCategory.DOCUMENTS, FileRepository.classifyCategory("DOCX", ""))
@@ -171,6 +180,29 @@ class ExampleUnitTest {
             maxSingleEntryBytes = 512,
             maxTotalBytes = 1024,
         )
+    }
+
+    @Test(expected = IOException::class)
+    fun `skipped archive entries are bounded during inflation`() {
+        val zip = buildZip(mapOf("ignored.bin" to ByteArray(2048)))
+        SafeArchiveSupport.readZipEntries(ByteArrayInputStream(zip), { false }, maxScannedBytes = 512)
+    }
+
+    @Test
+    fun `csv preserves blank records and leading spaces`() {
+        val doc = SpreadsheetEngine.parseCsv(ByteArrayInputStream("A,B\n\n  x,y\n".toByteArray()))
+        assertEquals(3, doc.sheets.first().rows.size)
+        assertEquals("  x", doc.sheets.first().rows[2][0])
+        assertEquals(listOf(1, 2, 3), doc.sheets.first().rowNumbers)
+    }
+
+    @Test
+    fun `pptx follows relationship order instead of slide filename order`() {
+        val presentation = """<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId1"/></p:sldIdLst></p:presentation>"""
+        val rels = """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="slides/slide1.xml"/><Relationship Id="rId2" Target="slides/slide2.xml"/></Relationships>"""
+        fun slide(title: String) = """<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:sp><p:ph type="title"/><a:p><a:r><a:t>$title</a:t></a:r></a:p></p:sp></p:sld>"""
+        val zip = buildZip(mapOf("ppt/presentation.xml" to presentation.toByteArray(), "ppt/_rels/presentation.xml.rels" to rels.toByteArray(), "ppt/slides/slide1.xml" to slide("One").toByteArray(), "ppt/slides/slide2.xml" to slide("Two").toByteArray()))
+        assertEquals(listOf("Two", "One"), PptxDocumentEngine.parseStream(ByteArrayInputStream(zip)).slides.map { it.title })
     }
 
     // --- Spreadsheet CSV & column letter engine ---
@@ -343,9 +375,9 @@ class ExampleUnitTest {
                   <c r="A1" t="s"><v>0</v></c>
                   <c r="B1" t="inlineStr"><is><t>Value (ms)</t></is></c>
                 </row>
-                <row r="2">
-                  <c r="A2" t="s"><v>1</v></c>
-                  <c r="B2"><v>420</v></c>
+                <row r="5">
+                  <c r="A5" t="s"><v>1</v></c>
+                  <c r="B5"><v>420</v></c>
                 </row>
               </sheetData>
             </worksheet>
@@ -364,6 +396,7 @@ class ExampleUnitTest {
         assertEquals("Summary", parsed.sheets.first().name)
         assertEquals(listOf("Metric", "Value (ms)"), parsed.sheets.first().rows[0])
         assertEquals(listOf("Cold Start", "420"), parsed.sheets.first().rows[1])
+        assertEquals(listOf(1, 5), parsed.sheets.first().rowNumbers)
     }
 
     // --- GitHub Release version & URL trust validation ---

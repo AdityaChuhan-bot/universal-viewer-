@@ -109,10 +109,10 @@ fun SpreadsheetViewerScreen(
         val allRows = activeSheet?.rows.orEmpty()
         val q = filterQuery.trim()
         if (q.isEmpty()) {
-            allRows.mapIndexed { idx, row -> idx to row }
+            allRows.mapIndexed { idx, row -> (activeSheet?.rowNumbers?.getOrNull(idx)?.minus(1) ?: idx) to row }
         } else {
             allRows.mapIndexedNotNull { idx, row ->
-                if (idx == 0 || row.any { it.contains(q, ignoreCase = true) }) idx to row else null
+                if (row.any { it.contains(q, ignoreCase = true) }) (activeSheet?.rowNumbers?.getOrNull(idx)?.minus(1) ?: idx) to row else null
             }
         }
     }
