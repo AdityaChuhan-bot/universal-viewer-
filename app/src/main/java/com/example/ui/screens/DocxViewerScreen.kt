@@ -74,6 +74,7 @@ import com.example.engine.SafeArchiveSupport
 import com.example.engine.StyledTextRun
 import com.example.model.FidelityLevel
 import com.example.model.ViewerFileItem
+import com.example.ui.components.EmbeddedImagePreview
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassDialog
 import com.example.ui.components.GlassFidelityBadge
@@ -347,26 +348,11 @@ fun DocxViewerScreen(
                                         }
 
                                         is DocxBlock.EmbeddedImage -> {
-                                            val bitmap = remember(block.mediaPath) {
-                                                SafeArchiveSupport.decodeDownsampledBitmap(block.bytes, 1200)
-                                            }
-                                            if (bitmap != null) {
-                                                Image(
-                                                    bitmap = bitmap.asImageBitmap(),
-                                                    contentDescription = "Embedded document image",
-                                                    contentScale = ContentScale.Fit,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .heightIn(max = 360.dp)
-                                                        .clip(RoundedCornerShape(10.dp)),
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = "[Embedded image could not be decoded]",
-                                                    style = MonoSmallStyle,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
+                                            EmbeddedImagePreview(
+                                                bytes = block.bytes,
+                                                description = "Embedded document image",
+                                                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(10.dp)),
+                                            )
                                         }
                                     }
                                 }

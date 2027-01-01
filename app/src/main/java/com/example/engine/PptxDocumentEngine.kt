@@ -15,6 +15,20 @@ data class SlideParagraph(
     val isTitle: Boolean = false,
 )
 
+data class SlideBounds(val x: Long, val y: Long, val width: Long, val height: Long)
+
+data class SlideLayoutElement(
+    val bounds: SlideBounds,
+    val text: String = "",
+    val image: ByteArray? = null,
+    val fontSizePt: Float = 18f,
+    val bold: Boolean = false,
+    val textColorHex: String? = null,
+    val fillHex: String? = null,
+    val placeholderKey: String? = null,
+    val placeholderType: String? = null,
+)
+
 data class PptxSlide(
     val number: Int,
     val title: String?,
@@ -22,12 +36,15 @@ data class PptxSlide(
     val tables: List<List<List<String>>>,
     val imageBytesList: List<ByteArray>,
     val speakerNotes: String?,
+    val layoutElements: List<SlideLayoutElement> = emptyList(),
 )
 
 data class PptxPresentation(
     val slides: List<PptxSlide>,
     val aspectRatio: Float = 16f / 9f,
     val truncated: Boolean = false,
+    val slideWidthEmu: Long = 12_192_000L,
+    val slideHeightEmu: Long = 6_858_000L,
 )
 
 /**
@@ -58,6 +75,8 @@ object PptxDocumentEngine {
                     path == "ppt/_rels/presentation.xml.rels" ||
                     path.startsWith("ppt/slides/") ||
                     path.startsWith("ppt/notesSlides/") ||
+                    path.startsWith("ppt/slideLayouts/") ||
+                    path.startsWith("ppt/slideMasters/") ||
                     path.startsWith("ppt/media/")
             },
         )
@@ -66,6 +85,8 @@ object PptxDocumentEngine {
         val presRels = SafeArchiveSupport.parseRelationships(entries["ppt/_rels/presentation.xml.rels"])
 
         var aspectRatio = 16f / 9f
+        var slideWidthEmu = 12_192_000L
+        var slideHeightEmu = 6_858_000L
         val orderedSlidePaths = mutableListOf<String>()
 
         if (presXml != null) {
@@ -75,10 +96,12 @@ object PptxDocumentEngine {
                 if (event == XmlPullParser.START_TAG) {
                     when (parser.name) {
                         "sldSz" -> {
-                            val cx = attrVal(parser, "cx")?.toFloatOrNull()
-                            val cy = attrVal(parser, "cy")?.toFloatOrNull()
-                            if (cx != null && cy != null && cy > 0f) {
-                                aspectRatio = (cx / cy).coerceIn(0.4f, 2.4f)
+                            val cx = attrVal(parser, "cx")?.toLongOrNull()
+                            val cy = attrVal(parser, "cy")?.toLongOrNull()
+                            if (cx != null && cy != null && cx > 0L && cy > 0L) {
+                                slideWidthEmu = cx
+                                slideHeightEmu = cy
+                                aspectRatio = (cx.toFloat() / cy).coerceIn(0.4f, 2.4f)
                             }
                         }
                         "sldId" -> {
@@ -118,16 +141,21 @@ object PptxDocumentEngine {
         }
 
         val truncated = orderedSlidePaths.size > MAX_SLIDES
+        val layoutCache = mutableMapOf<String, Map<String, SlideBounds>>()
         val slides = orderedSlidePaths.take(MAX_SLIDES).mapIndexed { index, slidePath ->
             val slideXml = entries[slidePath] ?: ByteArray(0)
             val fileName = slidePath.substringAfterLast('/')
             val relsPath = "ppt/slides/_rels/$fileName.rels"
             val slideRels = SafeArchiveSupport.parseRelationships(entries[relsPath])
+            val layoutPath = slideRels.values.firstOrNull { it.contains("slideLayout", ignoreCase = true) }
+                ?.let { SafeArchiveSupport.resolveRelativeTarget("ppt/slides", it) }
+            val inheritedBounds = layoutPath?.let { path -> layoutCache.getOrPut(path) { readLayoutBounds(path, entries) } }.orEmpty()
             parseSlide(
                 slideNumber = index + 1,
                 slideXml = slideXml,
                 slideRels = slideRels,
                 entries = entries,
+                inheritedBounds = inheritedBounds,
             )
         }
 
@@ -135,6 +163,8 @@ object PptxDocumentEngine {
             slides = slides,
             aspectRatio = aspectRatio,
             truncated = truncated,
+            slideWidthEmu = slideWidthEmu,
+            slideHeightEmu = slideHeightEmu,
         )
     }
 
@@ -143,6 +173,7 @@ object PptxDocumentEngine {
         slideXml: ByteArray,
         slideRels: Map<String, String>,
         entries: Map<String, ByteArray>,
+        inheritedBounds: Map<String, SlideBounds>,
     ): PptxSlide {
         if (slideXml.isEmpty()) {
             return PptxSlide(slideNumber, null, emptyList(), emptyList(), emptyList(), null)
@@ -253,7 +284,157 @@ object PptxDocumentEngine {
             tables = tables,
             imageBytesList = images,
             speakerNotes = speakerNotes,
+            layoutElements = parseVisualElements(slideXml, slideRels, entries, inheritedBounds),
         )
+    }
+
+    private fun readLayoutBounds(layoutPath: String, entries: Map<String, ByteArray>): Map<String, SlideBounds> {
+        val xml = entries[layoutPath] ?: return emptyMap()
+        val fileName = layoutPath.substringAfterLast('/')
+        val layoutRels = SafeArchiveSupport.parseRelationships(entries["ppt/slideLayouts/_rels/$fileName.rels"])
+        val masterPath = layoutRels.values.firstOrNull { it.contains("slideMaster", ignoreCase = true) }
+            ?.let { SafeArchiveSupport.resolveRelativeTarget("ppt/slideLayouts", it) }
+        val master = masterPath?.let { entries[it] }?.let { masterXml ->
+            placeholderBounds(parseVisualElements(masterXml, emptyMap(), entries, emptyMap(), includePlaceholders = true))
+        }.orEmpty()
+        val layout = placeholderBounds(parseVisualElements(xml, emptyMap(), entries, master, includePlaceholders = true))
+        return master + layout
+    }
+
+    private fun placeholderBounds(elements: List<SlideLayoutElement>): Map<String, SlideBounds> {
+        val result = mutableMapOf<String, SlideBounds>()
+        for (element in elements) {
+            element.placeholderKey?.let { result[it] = element.bounds }
+            element.placeholderType?.let { result.putIfAbsent(it, element.bounds) }
+        }
+        return result
+    }
+
+    private fun placeholderType(raw: String?): String = when (raw?.lowercase(Locale.US)) {
+        "title", "ctrtitle" -> "type:title"
+        "body", "obj", null -> "type:content"
+        else -> "type:${raw.orEmpty().lowercase(Locale.US)}"
+    }
+
+    /** Best-effort visual layout of explicitly positioned top-level text boxes and images.
+     * Inherited placeholder positions are best effort. Grouped/rotated objects, charts and custom vectors remain
+     * in the structured fallback. This does not pretend to be a full PowerPoint renderer.
+     */
+    private fun parseVisualElements(
+        xml: ByteArray,
+        relationships: Map<String, String>,
+        entries: Map<String, ByteArray>,
+        inheritedBounds: Map<String, SlideBounds>,
+        includePlaceholders: Boolean = false,
+    ): List<SlideLayoutElement> {
+        val result = mutableListOf<SlideLayoutElement>()
+        val parser = SafeArchiveSupport.newSecureXmlPullParser(xml)
+        var treeDepth = -1
+        var event = parser.eventType
+        var imageCount = 0
+        while (event != XmlPullParser.END_DOCUMENT && result.size < 80) {
+            if (event == XmlPullParser.START_TAG) {
+                if (parser.name == "spTree") treeDepth = parser.depth
+                else if (treeDepth >= 0 && parser.depth == treeDepth + 1 && parser.name in setOf("sp", "pic")) {
+                    val element = parseVisualElement(parser, relationships, entries, imageCount < MAX_IMAGES_PER_SLIDE, inheritedBounds, includePlaceholders)
+                    if (element != null) {
+                        result.add(element)
+                        if (element.image != null) imageCount++
+                    }
+                }
+            } else if (event == XmlPullParser.END_TAG && parser.name == "spTree") treeDepth = -1
+            event = parser.next()
+        }
+        return result
+    }
+
+    private fun parseVisualElement(
+        parser: XmlPullParser,
+        relationships: Map<String, String>,
+        entries: Map<String, ByteArray>,
+        allowImage: Boolean,
+        inheritedBounds: Map<String, SlideBounds>,
+        includePlaceholders: Boolean,
+    ): SlideLayoutElement? {
+        val outerDepth = parser.depth
+        val isPicture = parser.name == "pic"
+        var transformDepth = -1
+        var shapePropsDepth = -1
+        var runPropsDepth = -1
+        var x: Long? = null
+        var y: Long? = null
+        var width: Long? = null
+        var height: Long? = null
+        var fontPt: Float? = null
+        var bold = false
+        var title = false
+        var phKey: String? = null
+        var phType: String? = null
+        var rotation = 0L
+        var fill: String? = null
+        var textColor: String? = null
+        var image: ByteArray? = null
+        val text = StringBuilder()
+        while (true) {
+            when (parser.next()) {
+                XmlPullParser.START_TAG -> when (parser.name) {
+                    "spPr" -> shapePropsDepth = parser.depth
+                    "xfrm" -> if (shapePropsDepth >= 0 && parser.depth == shapePropsDepth + 1) {
+                        transformDepth = parser.depth
+                        rotation = attrVal(parser, "rot")?.toLongOrNull() ?: 0L
+                    }
+                    "off" -> if (transformDepth >= 0 && parser.depth == transformDepth + 1) {
+                        x = attrVal(parser, "x")?.toLongOrNull()
+                        y = attrVal(parser, "y")?.toLongOrNull()
+                    }
+                    "ext" -> if (transformDepth >= 0 && parser.depth == transformDepth + 1) {
+                        width = attrVal(parser, "cx")?.toLongOrNull()
+                        height = attrVal(parser, "cy")?.toLongOrNull()
+                    }
+                    "ph" -> {
+                        val type = attrVal(parser, "type")
+                        title = type?.lowercase(Locale.US) in setOf("title", "ctrtitle")
+                        phType = placeholderType(type)
+                        phKey = attrVal(parser, "idx")?.let { "idx:$it" } ?: phType
+                    }
+                    "rPr", "defRPr" -> {
+                        runPropsDepth = parser.depth
+                        if (fontPt == null) fontPt = attrVal(parser, "sz")?.toFloatOrNull()?.div(100f)?.coerceIn(5f, 120f)
+                        val b = attrVal(parser, "b")
+                        if (b == "1" || b.equals("true", true)) bold = true
+                    }
+                    "srgbClr" -> {
+                        val color = attrVal(parser, "val")?.takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }
+                        if (runPropsDepth >= 0) { if (textColor == null) textColor = color }
+                        else if (shapePropsDepth >= 0 && fill == null) fill = color
+                    }
+                    "t" -> if (!isPicture && text.length < 16_000) text.append(readElementText(parser).take(16_000 - text.length))
+                    "br" -> if (text.length < 16_000) text.append('\n')
+                    "blip" -> if (isPicture && allowImage) {
+                        val id = attrVal(parser, "embed")
+                        val path = id?.let { relationships[it] }?.let { SafeArchiveSupport.resolveRelativeTarget("ppt/slides", it) }
+                        image = path?.let { entries[it] }
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (parser.depth == outerDepth) break
+                    if (parser.depth == transformDepth) transformDepth = -1
+                    if (parser.depth == shapePropsDepth) shapePropsDepth = -1
+                    if (parser.depth == runPropsDepth) runPropsDepth = -1
+                    if (parser.name == "p" && text.length < 16_000) text.append('\n')
+                }
+                XmlPullParser.END_DOCUMENT -> break
+            }
+        }
+        val inherited = phKey?.let { inheritedBounds[it] } ?: phType?.let { inheritedBounds[it] }
+        val bx = x ?: inherited?.x ?: return null
+        val by = y ?: inherited?.y ?: return null
+        val bw = width?.takeIf { it > 0 } ?: inherited?.width ?: return null
+        val bh = height?.takeIf { it > 0 } ?: inherited?.height ?: return null
+        if (rotation != 0L) return null
+        val plain = text.toString().trim()
+        if (plain.isEmpty() && image == null && fill == null && !(includePlaceholders && phKey != null)) return null
+        return SlideLayoutElement(SlideBounds(bx, by, bw, bh), plain, image, fontPt ?: if (title) 30f else 18f, bold || title, textColor, fill, phKey, phType)
     }
 
     private fun parseSlideTable(parser: XmlPullParser): List<List<String>> {

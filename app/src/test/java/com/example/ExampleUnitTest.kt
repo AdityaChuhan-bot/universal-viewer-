@@ -322,6 +322,34 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `pptx inherits placeholder bounds from its linked slide layout`() {
+        val slide = """<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Inherited body</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"""
+        val layout = """<p:sldLayout xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="111000" y="222000"/><a:ext cx="333000" cy="444000"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld></p:sldLayout>"""
+        val rels = """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml"/></Relationships>"""
+        val zip = buildZip(mapOf("ppt/slides/slide1.xml" to slide.toByteArray(), "ppt/slides/_rels/slide1.xml.rels" to rels.toByteArray(), "ppt/slideLayouts/slideLayout1.xml" to layout.toByteArray()))
+        val element = PptxDocumentEngine.parseStream(ByteArrayInputStream(zip)).slides.single().layoutElements.single()
+        assertEquals(111_000L, element.bounds.x)
+        assertEquals(444_000L, element.bounds.height)
+        assertEquals("Inherited body", element.text)
+    }
+
+    @Test
+    fun `pptx captures explicitly positioned text boxes in slide units`() {
+        val presentation = """<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldSz cx="10000000" cy="5000000"/></p:presentation>"""
+        val slide = """<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="1000000" y="500000"/><a:ext cx="2000000" cy="1000000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:rPr sz="2400" b="1"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:rPr><a:t>Positioned title</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"""
+        val zip = buildZip(mapOf("ppt/presentation.xml" to presentation.toByteArray(), "ppt/slides/slide1.xml" to slide.toByteArray()))
+        val deck = PptxDocumentEngine.parseStream(ByteArrayInputStream(zip))
+        val element = deck.slides.single().layoutElements.single()
+        assertEquals(10_000_000L, deck.slideWidthEmu)
+        assertEquals(1_000_000L, element.bounds.x)
+        assertEquals(2_000_000L, element.bounds.width)
+        assertEquals("Positioned title", element.text)
+        assertEquals(24f, element.fontSizePt, 0.01f)
+        assertEquals("123456", element.textColorHex)
+        assertTrue(element.bold)
+    }
+
+    @Test
     fun `pptx engine parses ordered slide title, bullets, and speaker notes from real zip stream`() {
         val presentationXml = """
             <?xml version="1.0" encoding="UTF-8"?>
