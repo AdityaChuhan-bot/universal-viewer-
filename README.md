@@ -98,8 +98,11 @@ When signing secrets are configured, download the latest signed Android APK from
 ### Build & Test Commands
 
 ```bash
-# Run pure-JVM unit tests (engines, security limits, version comparator, routing)
+# Run JVM unit tests (engines, security limits, real-file fixtures, routing)
 ./gradlew :app:testDebugUnitTest --tests com.example.ExampleUnitTest
+
+# Run Robolectric navigation smoke tests
+./gradlew :app:testDebugUnitTest --tests com.example.ExampleRobolectricTest
 
 # Build Debug APK
 ./gradlew :app:assembleDebug
@@ -115,7 +118,7 @@ KEY_PASSWORD=your_key_password \
 
 The workflow at `.github/workflows/android-build-release.yml` automatically:
 
-1. Runs JVM unit tests, generates an ephemeral debug keystore in CI, and builds the Debug APK on every push and pull request to `main` (cleaning up temporary keystores afterward).
+1. Runs JVM engine and real-file tests plus Robolectric navigation smoke tests, generates an ephemeral debug keystore in CI, and builds the Debug APK on every push and pull request to `main` (cleaning up temporary keystores afterward).
 2. Builds a signed Release APK when repository secrets `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` are configured (and skips release signing gracefully when absent).
 3. Uploads build APKs as workflow artifacts (including the Debug APK even when release signing secrets are not set).
 4. On pushes to `main` (or manual `workflow_dispatch`) when release signing secrets are enabled, publishes a new GitHub Release with version metadata matching the APK tag, retaining previous releases for rollback.
