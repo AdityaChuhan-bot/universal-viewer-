@@ -6,6 +6,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -31,8 +34,10 @@ class ExampleRobolectricTest {
     @Test
     fun `home dashboard starts cleanly with zero sample files and offers real SAF actions`() {
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("home_open_file_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_file_picker").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("home_browse_button"))
         composeRule.onNodeWithTag("home_browse_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("home_open_file_cta"))
         composeRule.onNodeWithTag("home_open_file_cta").assertIsDisplayed()
     }
 
@@ -41,18 +46,24 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_browse").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("browse_list").performScrollToNode(hasTestTag("saf_permission_panel"))
         composeRule.onNodeWithTag("saf_permission_panel").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_recent").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("recent_list").performScrollToNode(hasTestTag("recent_open_file_button"))
         composeRule.onNodeWithTag("recent_open_file_button").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasText("Liquid Glass Preview"))
         composeRule.onNodeWithText("Liquid Glass Preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("updates_enabled_switch"))
         composeRule.onNodeWithTag("updates_enabled_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("clear_cache_button"))
         composeRule.onNodeWithTag("clear_cache_button").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("cache_size_label"))
         composeRule.onNodeWithTag("cache_size_label").assertIsDisplayed()
     }
 }

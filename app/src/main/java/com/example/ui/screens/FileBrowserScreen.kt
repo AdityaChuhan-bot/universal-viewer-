@@ -173,6 +173,7 @@ fun FileBrowserScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .testTag("browse_list")
                 .then(if (contentHazeState != null) Modifier.hazeSource(contentHazeState) else Modifier),
             contentPadding = PaddingValues(
                 start = 16.dp,

@@ -85,6 +85,7 @@ fun RecentFilesScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .testTag("recent_list")
                 .then(if (contentHazeState != null) Modifier.hazeSource(contentHazeState) else Modifier),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -154,6 +155,7 @@ fun RecentFilesScreen(
                                 Button(
                                     onClick = onOpenFilePicker,
                                     shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("recent_open_file_button"),
                                 ) {
                                     Text("Open File")
                                 }
