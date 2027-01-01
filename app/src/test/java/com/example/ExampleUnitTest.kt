@@ -511,6 +511,49 @@ class ExampleUnitTest {
         assertFalse(SemVerComparator.isTrustedReleaseUrl("javascript:alert(1)"))
     }
 
+    private fun fixture(name: String) = requireNotNull(javaClass.getResourceAsStream("/fixtures/$name")) { "Missing real-world fixture: $name" }
+
+    @Test
+    fun `real Word fixture extracts formatted text table picture and search marker`() {
+        val doc = fixture("formatted.docx").use { DocxDocumentEngine.parseStream(it) }
+        assertEquals(1, doc.tableCount)
+        assertEquals(1, doc.imageCount)
+        val paragraphs = doc.blocks.filterIsInstance<DocxBlock.Paragraph>()
+        assertTrue(paragraphs.any { p -> p.runs.any { it.bold && it.text == "Bold" } })
+        assertTrue(paragraphs.any { p -> p.runs.any { it.text.contains("verification-marker") } })
+    }
+
+    @Test
+    fun `real PowerPoint fixture retains inherited layout explicit text picture and speaker notes`() {
+        val deck = fixture("positioned-slides.pptx").use { PptxDocumentEngine.parseStream(it) }
+        assertEquals(2, deck.slides.size)
+        assertTrue(deck.slides[0].layoutElements.any { it.text.contains("Inherited template title") })
+        assertTrue(deck.slides[1].layoutElements.any { it.text.contains("Explicitly positioned heading") })
+        assertTrue(deck.slides[1].layoutElements.any { it.image != null })
+        assertTrue(deck.slides[1].speakerNotes.orEmpty().contains("Speaker note verification"))
+    }
+
+    @Test
+    fun `real Excel fixture retains sparse rows and multiple sheets`() {
+        val doc = fixture("sparse-sheets.xlsx").use { SpreadsheetEngine.parseXlsx(it) }
+        assertEquals(listOf("Sparse Rows", "Second Sheet"), doc.sheets.map { it.name })
+        assertEquals(listOf(1, 5, 7), doc.sheets.first().rowNumbers)
+        assertEquals("42", doc.sheets.first().rows[1][1])
+    }
+
+    @Test
+    fun `real EPUB CSV and UTF16 files use intended engines`() {
+        val book = fixture("spine-order.epub").use { EpubDocumentEngine.parse(it) }
+        assertEquals("Viewer EPUB test", book.title)
+        assertEquals("Chapter two shown first", book.chapters.first().title)
+        val csv = fixture("quoted.csv").use { SpreadsheetEngine.parseCsv(it) }
+        assertEquals("A, B", csv.sheets.first().rows[1][0])
+        assertEquals("  Leading space", csv.sheets.first().rows[3][0])
+        val text = fixture("utf16.txt").use { TextPreviewEngine.parse(it) }
+        assertEquals("UTF-16LE", text.encoding)
+        assertTrue(text.lines.any { it.text == "नमस्ते" })
+    }
+
     private fun buildZip(entries: Map<String, ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zos ->

@@ -52,8 +52,11 @@ jobs:
           echo "UV_VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
           echo "UV_VERSION_NAME=${TAG#v}" >> "$GITHUB_ENV"
 
-      - name: Run JVM unit tests
+      - name: Run JVM engine and real-file tests
         run: ./gradlew :app:testDebugUnitTest --tests com.example.ExampleUnitTest --stacktrace
+
+      - name: Run Android UI smoke tests
+        run: ./gradlew :app:testDebugUnitTest --tests com.example.ExampleRobolectricTest --stacktrace
 
       - name: Generate ephemeral debug keystore for CI
         id: debug_keystore
