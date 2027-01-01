@@ -66,6 +66,7 @@ import com.example.ui.screens.PptxViewerScreen
 import com.example.ui.screens.RecentFilesScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SpreadsheetViewerScreen
+import com.example.ui.screens.TextViewerScreen
 import com.example.ui.screens.UnsupportedFileScreen
 import com.example.ui.screens.VideoViewerScreen
 import com.example.ui.theme.MonoSmallStyle
@@ -84,6 +85,7 @@ object AppRoutes {
     const val SHEET_VIEWER = "sheet_viewer/{fileId}"
     const val IMAGE_VIEWER = "image_viewer/{fileId}"
     const val VIDEO_VIEWER = "video_viewer/{fileId}"
+    const val TEXT_VIEWER = "text_viewer/{fileId}"
     const val UNSUPPORTED_VIEWER = "unsupported/{fileId}"
 
     fun routeForFile(file: ViewerFileItem): String {
@@ -94,7 +96,8 @@ object AppRoutes {
             ViewerKind.PPTX -> "pptx_viewer/$encoded"
             ViewerKind.SPREADSHEET -> "sheet_viewer/$encoded"
             ViewerKind.IMAGE -> "image_viewer/$encoded"
-            ViewerKind.VIDEO -> "video_viewer/$encoded"
+            ViewerKind.VIDEO, ViewerKind.AUDIO -> "video_viewer/$encoded"
+            ViewerKind.TEXT -> "text_viewer/$encoded"
             ViewerKind.UNSUPPORTED -> "unsupported/$encoded"
         }
     }
@@ -413,11 +416,24 @@ fun UniversalViewerApp(
                         if (file != null) {
                             VideoViewerScreen(
                                 file = file,
+                                preferHardwareDecode = uiState.preferences.hardwareDecode,
                                 onBack = { navController.popBackStack() },
                             )
                         } else {
                             MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
                         }
+                    }
+
+                    composable(
+                        route = AppRoutes.TEXT_VIEWER,
+                        arguments = listOf(navArgument("fileId") { type = NavType.StringType }),
+                    ) { entry ->
+                        val fileId = Uri.decode(entry.arguments?.getString("fileId").orEmpty())
+                        val file = recentFiles.firstOrNull { it.id == fileId }
+                            ?: indexedFiles.firstOrNull { it.id == fileId }
+                            ?: viewModel.findFileById(fileId)
+                        if (file != null) TextViewerScreen(file, onBack = { navController.popBackStack() })
+                        else MissingViewerFile(loading = !recentFilesRestored, onBack = { navController.popBackStack() })
                     }
 
                     composable(

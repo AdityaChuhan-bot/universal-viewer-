@@ -338,12 +338,12 @@ fun SettingsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Hardware Decode",
+                                        text = "Prefer Hardware Video Decode",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = "Native GPU Haze, PdfRenderer & Media3",
+                                        text = "Prefer device codecs; software codecs are tried when available",
                                         style = MonoSmallStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
