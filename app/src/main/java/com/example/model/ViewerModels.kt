@@ -26,6 +26,8 @@ enum class ViewerKind {
     SPREADSHEET,
     IMAGE,
     VIDEO,
+    AUDIO,
+    TEXT,
     UNSUPPORTED,
 }
 

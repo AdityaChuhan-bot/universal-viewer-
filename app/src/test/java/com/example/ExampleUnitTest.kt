@@ -7,6 +7,7 @@ import com.example.engine.DocxDocumentEngine
 import com.example.engine.PptxDocumentEngine
 import com.example.engine.SafeArchiveSupport
 import com.example.engine.SpreadsheetEngine
+import com.example.engine.TextPreviewEngine
 import com.example.model.FormatCategory
 import com.example.model.ViewerKind
 import com.example.pdf.PdfOpenFailureClassifier
@@ -150,6 +151,44 @@ class ExampleUnitTest {
         assertEquals(FormatCategory.VIDEOS, FileRepository.classifyCategory("MOV", "video/quicktime"))
         assertEquals("4.0 MB", FileRepository.formatBytes(4L * 1024L * 1024L))
         assertEquals("512 KB", FileRepository.formatBytes(512L * 1024L))
+    }
+
+    @Test
+    fun `text and audio routes match supported file formats`() {
+        assertEquals(ViewerKind.TEXT, FileRepository.resolveViewerKind("TXT", "text/plain"))
+        assertEquals(ViewerKind.TEXT, FileRepository.resolveViewerKind("JSON", "application/octet-stream"))
+        assertEquals(ViewerKind.AUDIO, FileRepository.resolveViewerKind("MP3", "audio/mpeg"))
+        assertEquals("M4A", FileRepository.extractExtension("Document", "audio/mp4"))
+        assertEquals(ViewerKind.IMAGE, FileRepository.resolveViewerKind("GIF", ""))
+        assertEquals(ViewerKind.VIDEO, FileRepository.resolveViewerKind("MKV", ""))
+        assertEquals(ViewerKind.UNSUPPORTED, FileRepository.resolveViewerKind("SVG", "image/svg+xml"))
+    }
+
+    @Test
+    fun `text preview reads unicode and keeps real line numbers`() {
+        val text = "नमस्ते\nHello\n\nLast"
+        val preview = TextPreviewEngine.parse(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)))
+        assertEquals(listOf("नमस्ते", "Hello", "", "Last"), preview.lines.map { it.text })
+        assertEquals(listOf(1, 2, 3, 4), preview.lines.map { it.lineNumber })
+        assertFalse(preview.truncated)
+        val utf16 = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + text.toByteArray(Charsets.UTF_16LE)
+        val second = TextPreviewEngine.parse(ByteArrayInputStream(utf16))
+        assertEquals(preview.lines, second.lines)
+        assertEquals("UTF-16LE", second.encoding)
+    }
+
+    @Test
+    fun `text preview bounds file reads and splits extreme lines`() {
+        val bounded = TextPreviewEngine.parse(ByteArrayInputStream("a".repeat(5000).toByteArray()), maxBytes = 4096)
+        assertTrue(bounded.truncated)
+        assertEquals(2, bounded.lines.size)
+        assertEquals(listOf(1, 1), bounded.lines.map { it.lineNumber })
+        assertEquals(4096, bounded.lines.sumOf { it.text.length })
+    }
+
+    @Test(expected = IOException::class)
+    fun `text preview rejects binary content`() {
+        TextPreviewEngine.parse(ByteArrayInputStream(byteArrayOf(0, 1, 2, 3, 4, 5)))
     }
 
     // --- Archive security hardening ---

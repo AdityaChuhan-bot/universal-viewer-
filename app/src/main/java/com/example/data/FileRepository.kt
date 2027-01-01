@@ -241,6 +241,8 @@ object FileRepository {
                 ViewerKind.SPREADSHEET -> FormatCategory.SHEETS
                 ViewerKind.IMAGE -> FormatCategory.IMAGES
                 ViewerKind.VIDEO -> FormatCategory.VIDEOS
+                ViewerKind.AUDIO -> FormatCategory.AUDIO
+                ViewerKind.TEXT -> FormatCategory.DOCUMENTS
                 ViewerKind.UNSUPPORTED -> classifyCategory(ext, lowerMime)
             },
             viewerKind = viewerKind,
@@ -300,6 +302,8 @@ object FileRepository {
             ViewerKind.SPREADSHEET -> FormatCategory.SHEETS
             ViewerKind.IMAGE -> FormatCategory.IMAGES
             ViewerKind.VIDEO -> FormatCategory.VIDEOS
+                ViewerKind.AUDIO -> FormatCategory.AUDIO
+                ViewerKind.TEXT -> FormatCategory.DOCUMENTS
             ViewerKind.UNSUPPORTED -> classifyCategory(ext, lowerMime)
         }
         val fidelity = resolveFidelity(viewerKind, ext)
@@ -351,6 +355,19 @@ object FileRepository {
             lowerMime == "image/heif" -> "HEIF"
             lowerMime == "video/mp4" -> "MP4"
             lowerMime == "video/quicktime" -> "MOV"
+            lowerMime in setOf("audio/mpeg", "audio/mp3") -> "MP3"
+            lowerMime in setOf("audio/mp4", "audio/x-m4a") -> "M4A"
+            lowerMime in setOf("audio/flac", "audio/x-flac") -> "FLAC"
+            lowerMime in setOf("audio/wav", "audio/x-wav", "audio/wave") -> "WAV"
+            lowerMime == "audio/ogg" || lowerMime == "application/ogg" -> "OGG"
+            lowerMime == "audio/aac" -> "AAC"
+            lowerMime == "video/x-matroska" -> "MKV"
+            lowerMime == "video/webm" -> "WEBM"
+            lowerMime == "video/3gpp" -> "3GP"
+            lowerMime == "application/json" -> "JSON"
+            lowerMime in setOf("application/xml", "text/xml") -> "XML"
+            lowerMime == "text/markdown" -> "MD"
+            lowerMime == "text/plain" -> "TXT"
             lowerMime.startsWith("image/") -> lowerMime.substringAfter("image/").uppercase(Locale.US)
             lowerMime.startsWith("video/") -> lowerMime.substringAfter("video/").uppercase(Locale.US)
             else -> fromName ?: "FILE"
@@ -365,8 +382,10 @@ object FileRepository {
             "DOCX" -> ViewerKind.DOCX
             "PPTX" -> ViewerKind.PPTX
             "XLSX", "XLS", "CSV" -> ViewerKind.SPREADSHEET
-            "JPG", "JPEG", "PNG", "WEBP", "HEIC", "HEIF" -> ViewerKind.IMAGE
-            "MP4", "MOV" -> ViewerKind.VIDEO
+            "JPG", "JPEG", "PNG", "WEBP", "HEIC", "HEIF", "GIF", "BMP" -> ViewerKind.IMAGE
+            "MP4", "MOV", "MKV", "WEBM", "3GP", "M4V" -> ViewerKind.VIDEO
+            "MP3", "M4A", "WAV", "FLAC", "OGG", "OPUS", "AAC" -> ViewerKind.AUDIO
+            "TXT", "MD", "MARKDOWN", "JSON", "XML", "LOG", "INI", "YAML", "YML", "HTML", "HTM", "CSS", "JS", "KT", "JAVA", "PY" -> ViewerKind.TEXT
             else -> null
         }
         return extensionKind ?: when (mime) {
@@ -375,8 +394,10 @@ object FileRepository {
             "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> ViewerKind.PPTX
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel",
             "text/csv", "text/comma-separated-values" -> ViewerKind.SPREADSHEET
-            "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif" -> ViewerKind.IMAGE
-            "video/mp4", "video/quicktime" -> ViewerKind.VIDEO
+            "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/bmp", "image/x-ms-bmp" -> ViewerKind.IMAGE
+            "video/mp4", "video/quicktime", "video/x-matroska", "video/webm", "video/3gpp" -> ViewerKind.VIDEO
+            "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav", "audio/wave", "audio/ogg", "application/ogg", "audio/aac", "audio/opus" -> ViewerKind.AUDIO
+            "text/plain", "text/markdown", "application/json", "application/xml", "text/xml", "text/html", "text/css", "application/javascript", "text/javascript", "application/x-yaml", "text/yaml" -> ViewerKind.TEXT
             else -> ViewerKind.UNSUPPORTED
         }
     }
@@ -384,8 +405,10 @@ object FileRepository {
     fun resolveFidelity(viewerKind: ViewerKind, ext: String): FidelityLevel {
         return when (viewerKind) {
             ViewerKind.PDF -> FidelityLevel.FULL
-            ViewerKind.IMAGE -> FidelityLevel.FULL
-            ViewerKind.VIDEO -> if (ext.equals("MOV", ignoreCase = true)) FidelityLevel.PARTIAL else FidelityLevel.FULL
+            ViewerKind.IMAGE -> if (ext.equals("GIF", ignoreCase = true)) FidelityLevel.BASIC else FidelityLevel.FULL
+            ViewerKind.VIDEO -> if (ext.equals("MP4", ignoreCase = true)) FidelityLevel.FULL else FidelityLevel.PARTIAL
+            ViewerKind.AUDIO -> FidelityLevel.PARTIAL
+            ViewerKind.TEXT -> if (ext.equals("TXT", ignoreCase = true)) FidelityLevel.FULL else FidelityLevel.BASIC
             ViewerKind.SPREADSHEET -> if (ext.equals("CSV", ignoreCase = true)) FidelityLevel.FULL else FidelityLevel.PARTIAL
             ViewerKind.DOCX -> FidelityLevel.PARTIAL
             ViewerKind.PPTX -> FidelityLevel.PARTIAL
@@ -403,8 +426,10 @@ object FileRepository {
                 "XLS" -> "Local BIFF8 Spreadsheet Viewer"
                 else -> "Local OOXML Spreadsheet Viewer"
             }
-            ViewerKind.IMAGE -> "Native ImageDecoder · Zoomable"
-            ViewerKind.VIDEO -> "Media3 ExoPlayer · Hardware Decode"
+            ViewerKind.IMAGE -> if (ext.equals("GIF", ignoreCase = true)) "GIF still-frame preview" else "Native ImageDecoder · Zoomable"
+            ViewerKind.VIDEO -> "Media3 ExoPlayer · Device codecs"
+            ViewerKind.AUDIO -> "Media3 ExoPlayer · Local audio"
+            ViewerKind.TEXT -> "Text source · Read-only"
             ViewerKind.UNSUPPORTED -> "Unsupported format"
         }
     }

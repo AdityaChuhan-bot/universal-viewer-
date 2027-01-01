@@ -39,8 +39,10 @@ A lightweight, fast, local-first Android file viewer built with **Kotlin**, **Je
   - **DOCX**: Structured OOXML rendering supporting headings, styled runs (bold, italic, underline, strikethrough, color), lists, tables, embedded images, text zoom, and in-document search.
   - **PPTX**: Slide-by-slide presentation viewer with titles, bullet lists, tables, embedded images, collapsible speaker notes, thumbnail slide strip, and previous/next controls.
   - **XLSX / XLS / CSV**: Virtualized spreadsheet viewer with multi-sheet tabs, column headers (`A`, `B`, `C`…), row filtering, cell value inspector, and memory-safe row/column caps.
-  - **Images (`JPG`, `JPEG`, `PNG`, `WEBP`, `HEIC`, `HEIF`)**: Native `ImageDecoder` (API 28+) / downsampled `BitmapFactory` (API 24–27) with pinch-zoom, pan, double-tap zoom, 90° rotation, fullscreen, and metadata dialog.
-  - **Video (`MP4`, `MOV`)**: Hardware-accelerated **Media3 ExoPlayer** with custom Liquid Glass controls, seek bar, ±10s skip, playback speed selector, mute toggle, fullscreen mode, and automatic lifecycle pause/release.
+  - **Images (`JPG`, `JPEG`, `PNG`, `WEBP`, `HEIC`, `HEIF`, `BMP`, `GIF`)**: Native `ImageDecoder` (API 28+) / downsampled `BitmapFactory` (API 24–27) with pinch-zoom, pan, double-tap zoom, 90° rotation, fullscreen, and metadata dialog. GIF previews show a still frame.
+  - **Video (`MP4`, `MOV`, `MKV`, `WEBM`, `3GP`, `M4V`)**: **Media3 ExoPlayer** using device codecs with decoder fallback with custom Liquid Glass controls, seek bar, ±10s skip, playback speed selector, mute toggle, fullscreen mode, and automatic lifecycle pause/release.
+  - **Audio (`MP3`, `M4A`, `WAV`, `FLAC`, `OGG`, `OPUS`, `AAC`)**: Local playback, seek, playback speed and audio focus; playback pauses on leaving the app. Codec support depends on device.
+  - **Text (`TXT`, `MD`, `JSON`, `XML`, logs and common source files)**: Read-only source preview with Unicode/BOM detection, selectable text, line numbers, search and adjustable font size. Preview bounded to 1 MiB / 12,000 rows; no code is executed.
   - **Unsupported Formats**: Clear, honest fallback view with file metadata and quick picker to open another file.
 - **Persistent Recent Files & Mounted Folders**: Remembers SAF folder grants and recently opened file URIs locally in Jetpack DataStore, automatically detecting moved, deleted, or permission-expired files.
 - **Liquid Glass Appearance System**: Light, Dark, and System themes, 6 accent color presets, and 3 glass material modes (Subtle, Frosted, Clear).
@@ -51,7 +53,7 @@ A lightweight, fast, local-first Android file viewer built with **Kotlin**, **Je
 - **Windows Desktop Client**: Shared architectural split between parsing/rendering engines and platform UI shells.
 - **iOS Client**: Optional future implementation mirroring the read-only local viewer model.
 - **Richer Office Layout Fidelity**: Complex Word floating textboxes/SmartArt, PPTX custom vector shapes/charts, and XLSX formula recalculation.
-- **Additional Local Media/Text Formats**: Plain text/Markdown/JSON code preview and audio playback.
+- **Additional Formats**: EPUB reader, animated GIF playback, legacy Word/PowerPoint files.
 
 ---
 
@@ -63,15 +65,17 @@ A lightweight, fast, local-first Android file viewer built with **Kotlin**, **Je
 | Word | `DOCX` | Pure-Kotlin OOXML engine — headings, styled runs, lists, tables, embedded images, search |
 | Presentations | `PPTX` | Pure-Kotlin OOXML slide engine — ordered slides, bullets, tables, embedded images, speaker notes |
 | Spreadsheets | `XLSX`, `XLS`, `CSV` | Streaming CSV + OOXML XLSX + JExcelApi XLS — multi-sheet tabs, virtualized grid, filter, cell inspector |
-| Images | `JPG`, `JPEG`, `PNG`, `WEBP`, `HEIC`, `HEIF` | Native `ImageDecoder` / `BitmapFactory` — pinch-zoom, pan, rotate, fullscreen, EXIF/metadata |
-| Video | `MP4`, `MOV` | AndroidX Media3 `ExoPlayer` — hardware decode, seek, speed, mute, fullscreen |
+| Images | `JPG`, `JPEG`, `PNG`, `WEBP`, `HEIC`, `HEIF`, `BMP`, `GIF` (still frame) | Native `ImageDecoder` / `BitmapFactory` — pinch-zoom, pan, rotate, fullscreen, EXIF/metadata |
+| Video | `MP4`, `MOV`, `MKV`, `WEBM`, `3GP`, `M4V` | AndroidX Media3 — seek, speed, mute, fullscreen; device codec availability |
+| Audio | `MP3`, `M4A`, `WAV`, `FLAC`, `OGG`, `OPUS`, `AAC` | AndroidX Media3 — local playback and audio focus |
+| Text | `TXT`, `MD`, `JSON`, `XML`, common source files | Bounded source preview, search, selectable text and line numbering |
 | Other | Any other extension | Explicit unsupported-format screen (read-only metadata) |
 
 ---
 
 ## Installation (APK Download)
 
-Download the latest Android APK directly from GitHub Releases:
+When signing secrets are configured, download the latest signed Android APK from GitHub Releases. Otherwise, download the latest debug APK ZIP from a successful [main Actions run](https://github.com/AdityaChuhan-bot/universal-viewer-/actions), then extract it. CI debug builds use ephemeral signing keys, so Android may require a fresh installation instead of an in-place update.
 
 - **Latest Release**: https://github.com/AdityaChuhan-bot/universal-viewer-/releases/latest
 
@@ -112,7 +116,7 @@ The workflow at `.github/workflows/android-build-release.yml` automatically:
 1. Runs JVM unit tests, generates an ephemeral debug keystore in CI, and builds the Debug APK on every push and pull request to `main` (cleaning up temporary keystores afterward).
 2. Builds a signed Release APK when repository secrets `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` are configured (and skips release signing gracefully when absent).
 3. Uploads build APKs as workflow artifacts (including the Debug APK even when release signing secrets are not set).
-4. On pushes to `main` (or manual `workflow_dispatch`) when release signing secrets are enabled, publishes a new GitHub Release and deletes older releases **only after** the new release succeeds, keeping only the latest release published.
+4. On pushes to `main` (or manual `workflow_dispatch`) when release signing secrets are enabled, publishes a new GitHub Release with version metadata matching the APK tag, retaining previous releases for rollback.
 
 ---
 

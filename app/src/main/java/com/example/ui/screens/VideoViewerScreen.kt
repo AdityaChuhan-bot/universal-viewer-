@@ -32,6 +32,8 @@ import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay10
+import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,13 +64,18 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.PlayerView
 import com.example.model.FidelityLevel
 import com.example.model.ViewerFileItem
+import com.example.model.ViewerKind
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassFidelityBadge
 import com.example.ui.components.GlassHeader
@@ -82,20 +89,23 @@ import java.util.Locale
 
 private val playbackSpeeds = listOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun VideoViewerScreen(
     file: ViewerFileItem,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    preferHardwareDecode: Boolean = true,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val videoHazeState = remember { HazeState() }
+    val isAudio = file.viewerKind == ViewerKind.AUDIO
 
     val mediaUri = remember(file.uriString, file.localFilePath) {
         when {
-            file.uriString != null -> Uri.parse(file.uriString)
+            file.uriString != null -> Uri.parse(file.uriString).takeIf { it.scheme == "content" || it.scheme == "file" }
             file.localFilePath != null -> Uri.fromFile(File(file.localFilePath))
             else -> null
         }
@@ -105,24 +115,29 @@ fun VideoViewerScreen(
     var isBuffering by remember { mutableStateOf(true) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var positionMs by remember { mutableLongStateOf(0L) }
+    var scrubMs by remember { mutableStateOf<Long?>(null) }
+    var isSeekable by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
     var speedIndex by remember { mutableStateOf(1) }
     var isFullscreen by remember { mutableStateOf(false) }
     var errorMessage by remember(file.id) { mutableStateOf<String?>(null) }
 
-    val exoPlayer = remember(file.id, mediaUri) {
-        ExoPlayer.Builder(context.applicationContext).build().apply {
-            if (mediaUri != null) {
-                setMediaItem(MediaItem.fromUri(mediaUri))
-                prepare()
-                playWhenReady = true
+    val exoPlayer = remember(file.id, mediaUri, preferHardwareDecode) {
+        val renderers = DefaultRenderersFactory(context.applicationContext)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector { mime, secure, tunneling ->
+                val codecs = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+                if (preferHardwareDecode) codecs else codecs.sortedBy { !it.softwareOnly }
             }
+        ExoPlayer.Builder(context.applicationContext, renderers).build().apply {
+            setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+            setHandleAudioBecomingNoisy(true)
         }
     }
 
     DisposableEffect(exoPlayer) {
         if (mediaUri == null) {
-            errorMessage = "No valid video file path or URI available."
+            errorMessage = "No valid local media file path or URI available."
             isBuffering = false
         }
         val listener = object : Player.Listener {
@@ -131,7 +146,8 @@ fun VideoViewerScreen(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
+                isBuffering = playbackState == Player.STATE_BUFFERING
+                isSeekable = exoPlayer.isCurrentMediaItemSeekable
                 if (playbackState == Player.STATE_READY) {
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 }
@@ -139,10 +155,17 @@ fun VideoViewerScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                errorMessage = "Playback failed (${error.errorCodeName}). This container or video codec may not be supported by this device's hardware decoders."
+                errorMessage = "Playback failed (${error.errorCodeName}). The file may be damaged or this device may not support its codecs."
             }
         }
         exoPlayer.addListener(listener)
+        if (mediaUri != null) {
+            errorMessage = null
+            isBuffering = true
+            exoPlayer.setMediaItem(MediaItem.fromUri(mediaUri))
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        }
         onDispose {
             exoPlayer.removeListener(listener)
             exoPlayer.release()
@@ -166,6 +189,7 @@ fun VideoViewerScreen(
     LaunchedEffect(exoPlayer, isPlaying) {
         while (true) {
             positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            isSeekable = exoPlayer.isCurrentMediaItemSeekable
             if (exoPlayer.duration > 0L) {
                 durationMs = exoPlayer.duration
             }
@@ -202,7 +226,7 @@ fun VideoViewerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(videoHazeState)
-                .clickable { isFullscreen = !isFullscreen },
+                .clickable(enabled = !isAudio) { isFullscreen = !isFullscreen },
             contentAlignment = Alignment.Center,
         ) {
             if (errorMessage != null) {
@@ -224,7 +248,7 @@ fun VideoViewerScreen(
                             modifier = Modifier.size(34.dp),
                         )
                         Text(
-                            text = "Unable to play video",
+                            text = if (isAudio) "Unable to play audio" else "Unable to play video",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -233,7 +257,20 @@ fun VideoViewerScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (mediaUri != null) Button(onClick = {
+                            errorMessage = null
+                            isBuffering = true
+                            exoPlayer.prepare()
+                            exoPlayer.play()
+                        }) { Text("Retry") }
                     }
+                }
+            } else if (isAudio) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(32.dp)) {
+                    Icon(Icons.Outlined.AudioFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(100.dp))
+                    Text(file.name, color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    Text("Local audio · ${file.extension}", color = Color.LightGray, style = MaterialTheme.typography.bodyMedium)
+                    if (isBuffering) CircularProgressIndicator()
                 }
             } else {
                 AndroidView(
@@ -282,7 +319,7 @@ fun VideoViewerScreen(
                 },
                 hazeState = videoHazeState,
                 actions = {
-                    GlassIconButton(
+                    if (!isAudio) GlassIconButton(
                         icon = if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
                         contentDescription = "Toggle fullscreen",
                         onClick = { isFullscreen = !isFullscreen },
@@ -317,10 +354,12 @@ fun VideoViewerScreen(
                 ) {
                     val safeDuration = durationMs.coerceAtLeast(1L)
                     Slider(
-                        value = positionMs.coerceIn(0L, safeDuration).toFloat(),
-                        onValueChange = { target ->
-                            positionMs = target.toLong()
-                            exoPlayer.seekTo(target.toLong())
+                        value = (scrubMs ?: positionMs).coerceIn(0L, safeDuration).toFloat(),
+                        enabled = isSeekable && durationMs > 0L,
+                        onValueChange = { target -> scrubMs = target.toLong() },
+                        onValueChangeFinished = {
+                            scrubMs?.let { exoPlayer.seekTo(it); positionMs = it }
+                            scrubMs = null
                         },
                         valueRange = 0f..safeDuration.toFloat(),
                         colors = SliderDefaults.colors(
@@ -338,7 +377,7 @@ fun VideoViewerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${formatDuration(positionMs)} / ${formatDuration(durationMs)}",
+                            text = "${formatDuration(scrubMs ?: positionMs)} / ${formatDuration(durationMs)}",
                             style = MonoSmallStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
