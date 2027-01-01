@@ -64,6 +64,8 @@ import com.example.engine.PptxSlide
 import com.example.engine.SafeArchiveSupport
 import com.example.model.FidelityLevel
 import com.example.model.ViewerFileItem
+import com.example.ui.components.EmbeddedImagePreview
+import com.example.ui.components.SlideVisualPreview
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassFidelityBadge
 import com.example.ui.components.GlassHeader
@@ -184,6 +186,14 @@ fun PptxViewerScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val deck = presentation
+                    if (deck != null && activeSlide.layoutElements.isNotEmpty()) {
+                        Text("Layout preview · approximate", style = MonoSmallStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Surface(shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
+                            SlideVisualPreview(activeSlide, deck)
+                        }
+                        Text("Extracted content below includes text even when its position could not be resolved.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     // Slide Canvas Card
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -302,20 +312,11 @@ fun PptxViewerScreen(
                             }
 
                             activeSlide.imageBytesList.forEachIndexed { imgIdx, bytes ->
-                                val bmp = remember(activeSlide.number, imgIdx) {
-                                    SafeArchiveSupport.decodeDownsampledBitmap(bytes, 1200)
-                                }
-                                if (bmp != null) {
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = "Slide ${activeSlide.number} image ${imgIdx + 1}",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 300.dp)
-                                            .clip(RoundedCornerShape(10.dp)),
-                                    )
-                                }
+                                EmbeddedImagePreview(
+                                    bytes = bytes,
+                                    description = "Slide ${activeSlide.number} image ${imgIdx + 1}",
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).clip(RoundedCornerShape(10.dp)),
+                                )
                             }
                         }
                     }

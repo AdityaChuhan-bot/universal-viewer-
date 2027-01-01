@@ -37,7 +37,7 @@ A lightweight, fast, local-first Android file viewer built with **Kotlin**, **Je
 - **Multi-Format Viewing Engines**:
   - **PDF**: Native Android `PdfRenderer` with progressive window rendering (visible page + immediate neighbors), continuous scroll, pinch-zoom, fit-width/fit-page, fullscreen, and native password-protected PDF unlocking via a Glass dialog (Android 11+ / SDK extensions).
   - **DOCX**: Structured OOXML rendering supporting headings, styled runs (bold, italic, underline, strikethrough, color), lists, tables, embedded images, text zoom, and in-document search.
-  - **PPTX**: Slide-by-slide presentation viewer with titles, bullet lists, tables, embedded images, collapsible speaker notes, thumbnail slide strip, and previous/next controls.
+  - **PPTX**: Slide-by-slide presentation viewer with an approximate visual layout for positioned text boxes and pictures (including resolved layout placeholders), plus structured fallback with titles, bullet lists, tables, embedded images, collapsible speaker notes, thumbnail slide strip, and previous/next controls.
   - **XLSX / XLS / CSV**: Virtualized spreadsheet viewer with multi-sheet tabs, column headers (`A`, `B`, `C`…), row filtering, cell value inspector, and memory-safe row/column caps.
   - **Images (`JPG`, `JPEG`, `PNG`, `WEBP`, `HEIC`, `HEIF`, `BMP`, `GIF`)**: Native `ImageDecoder` (API 28+) / downsampled `BitmapFactory` (API 24–27) with pinch-zoom, pan, double-tap zoom, 90° rotation, fullscreen, and metadata dialog. GIF previews show a still frame.
   - **Video (`MP4`, `MOV`, `MKV`, `WEBM`, `3GP`, `M4V`)**: **Media3 ExoPlayer** using device codecs with decoder fallback with custom Liquid Glass controls, seek bar, ±10s skip, playback speed selector, mute toggle, fullscreen mode, and automatic lifecycle pause/release.
@@ -63,7 +63,7 @@ A lightweight, fast, local-first Android file viewer built with **Kotlin**, **Je
 |---|---|---|
 | Documents | `PDF` | Native `PdfRenderer` — progressive paging, zoom, fit modes, password prompt |
 | Word | `DOCX` | Pure-Kotlin OOXML engine — headings, styled runs, lists, tables, embedded images, search |
-| Presentations | `PPTX` | Pure-Kotlin OOXML slide engine — ordered slides, bullets, tables, embedded images, speaker notes |
+| Presentations | `PPTX` | Pure-Kotlin OOXML slide engine — approximate positioned text/images, ordered slides, structured content and speaker notes |
 | Spreadsheets | `XLSX`, `XLS`, `CSV` | Streaming CSV + OOXML XLSX + JExcelApi XLS — multi-sheet tabs, virtualized grid, filter, cell inspector |
 | Images | `JPG`, `JPEG`, `PNG`, `WEBP`, `HEIC`, `HEIF`, `BMP`, `GIF` (still frame) | Native `ImageDecoder` / `BitmapFactory` — pinch-zoom, pan, rotate, fullscreen, EXIF/metadata |
 | Video | `MP4`, `MOV`, `MKV`, `WEBM`, `3GP`, `M4V` | AndroidX Media3 — seek, speed, mute, fullscreen; device codec availability |
