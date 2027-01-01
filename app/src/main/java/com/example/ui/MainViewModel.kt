@@ -23,7 +23,9 @@ import com.example.model.ViewerFileItem
 import com.example.ui.theme.AccentPreset
 import com.example.ui.theme.SurfaceMaterial
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -96,6 +98,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _recentFilter = MutableStateFlow("ALL")
     private val _cacheSizeBytes = MutableStateFlow(0L)
     private val _updateStatus = MutableStateFlow<UpdateCheckResult>(UpdateCheckResult.Idle)
+    val recentFiles: StateFlow<List<ViewerFileItem>> = _recentFiles
+    val indexedSafFiles: StateFlow<List<ViewerFileItem>> = _indexedSafFiles
+    private val _recentFilesRestored = MutableStateFlow(false)
+    val recentFilesRestored: StateFlow<Boolean> = _recentFilesRestored
+    private val recentsLoaded = CompletableDeferred<Unit>()
+    private var directoryJob: Job? = null
     private val _toaster = MutableStateFlow<Pair<String, String>?>(null)
 
     private val freeStorageLabel = FileRepository.getAvailableStorageLabel()
@@ -121,6 +129,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 _recentFiles.value = restored
             }
+
+            _recentFilesRestored.value = true
+            recentsLoaded.complete(Unit)
 
             // Restore persisted SAF folder mounts across restarts
             prefs.mountedSafTreeUris.forEach { uriStr ->
@@ -339,6 +350,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectVolume(volume: StorageVolume) {
+        directoryJob?.cancel()
         _browserState.update {
             it.copy(
                 selectedVolume = volume,
@@ -349,11 +361,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 activeSafFiles = emptyList(),
                 directoryError = null,
                 selectedCategoryFilter = null,
+                isLoadingDirectory = false,
             )
         }
     }
 
     fun openCategoryInBrowser(category: FormatCategory) {
+        directoryJob?.cancel()
         _browserState.update {
             it.copy(
                 selectedVolume = StorageVolume.RECENTS,
@@ -361,6 +375,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 currentFolderTitle = category.label,
                 safStack = emptyList(),
                 selectedCategoryFilter = category,
+                isLoadingDirectory = false,
+                activeSafSubfolders = emptyList(),
+                activeSafFiles = emptyList(),
                 directoryError = null,
                 filterQuery = "",
             )
@@ -384,8 +401,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removeMountedFolder(folder: BrowserFolder) {
         val treeUri = folder.safTreeUri ?: return
+        if (_browserState.value.safStack.any { it.safTreeUri == treeUri }) directoryJob?.cancel()
         viewModelScope.launch {
             prefsRepo.removeSafTreeUri(treeUri)
+            val removedTree = Uri.parse(treeUri)
+            val treeId = DocumentsContract.getTreeDocumentId(removedTree)
+            _indexedSafFiles.update { files ->
+                files.filterNot { file ->
+                    file.uriString?.let { raw ->
+                        runCatching {
+                            val uri = Uri.parse(raw)
+                            uri.authority == removedTree.authority &&
+                                DocumentsContract.getTreeDocumentId(uri) == treeId
+                        }.getOrDefault(false)
+                    } == true
+                }
+            }
             _safRootFolders.update { list -> list.filterNot { it.safTreeUri == treeUri } }
             _browserState.update { state ->
                 if (state.safStack.any { it.safTreeUri == treeUri }) {
@@ -395,6 +426,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         safStack = emptyList(),
                         activeSafSubfolders = emptyList(),
                         activeSafFiles = emptyList(),
+                        isLoadingDirectory = false,
                         directoryError = null,
                     )
                 } else {
@@ -406,6 +438,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigateUpFolder() {
+        directoryJob?.cancel()
         val currentBrowser = _browserState.value
         if (currentBrowser.safStack.size > 1) {
             val poppedStack = currentBrowser.safStack.dropLast(1)
@@ -422,6 +455,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     activeSafFiles = emptyList(),
                     directoryError = null,
                     selectedCategoryFilter = null,
+                    isLoadingDirectory = false,
                 )
             }
         }
@@ -431,7 +465,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val treeUriStr = folder.safTreeUri ?: return
         val docId = folder.safDocumentId ?: return
 
-        viewModelScope.launch {
+        directoryJob?.cancel()
+        directoryJob = viewModelScope.launch {
             _browserState.update { state ->
                 val nextStack = if (pushToStack) state.safStack + folder else state.safStack
                 state.copy(
@@ -440,6 +475,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     currentFolderTitle = nextStack.joinToString(" > ") { it.name },
                     safStack = nextStack,
                     isLoadingDirectory = true,
+                    activeSafSubfolders = emptyList(),
+                    activeSafFiles = emptyList(),
                     directoryError = null,
                     selectedCategoryFilter = null,
                 )
@@ -508,11 +545,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun findFileById(fileId: String): ViewerFileItem? {
-        return uiState.value.allKnownFiles.firstOrNull { it.id == fileId }
+        return _recentFiles.value.firstOrNull { it.id == fileId }
+            ?: _indexedSafFiles.value.firstOrNull { it.id == fileId }
     }
 
     fun verifyAndMarkFileViewed(file: ViewerFileItem, onReadyToOpen: (ViewerFileItem) -> Unit) {
         viewModelScope.launch {
+            recentsLoaded.await()
             val accessible = withContext(Dispatchers.IO) {
                 FileRepository.checkFileAccessible(getApplication(), file)
             }
@@ -535,6 +574,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateDocumentProgress(fileId: String, page: Int, totalPages: Int) {
+        val current = _recentFiles.value.firstOrNull { it.id == fileId } ?: return
+        if (current.lastPage == page && current.totalPages == totalPages) return
         _recentFiles.update { list ->
             list.map { item ->
                 if (item.id == fileId) {
@@ -547,22 +588,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         persistRecentsAsync()
     }
 
-    fun importExternalUri(uri: Uri, explicitMimeType: String? = null): ViewerFileItem {
+    suspend fun importExternalUri(uri: Uri, explicitMimeType: String? = null): ViewerFileItem? {
+        recentsLoaded.await()
         val context = getApplication<Application>().applicationContext
-        if (uri.scheme.equals("content", ignoreCase = true)) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            } catch (_: SecurityException) {
-                // Provider issued transient read grant (normal for Share/Open With intents)
+        val item = withContext(Dispatchers.IO) {
+            if (uri.scheme.equals("content", ignoreCase = true)) {
+                try {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: SecurityException) {
+                    // Share/Open With providers often issue only a transient grant.
+                } catch (_: IllegalArgumentException) {
+                    // Non-document content providers may not support persistent access.
+                }
             }
+            val candidate = FileRepository.fromDocumentUri(context, uri, explicitMimeType)
+            candidate.takeIf { FileRepository.checkFileAccessible(context, it) }
         }
-        val item = FileRepository.fromDocumentUri(context, uri, explicitMimeType)
+        if (item == null) {
+            showToaster("Cannot read this file. Try opening it from the file picker.", "UNAVAILABLE")
+            return null
+        }
         upsertRecentFile(item)
         showToaster("Opened ${item.name}", "READ-ONLY")
-        return item
+        return findFileById(item.id)
     }
 
     private fun upsertRecentFile(item: ViewerFileItem) {
@@ -587,7 +635,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun importSafFolder(treeUri: Uri) {
-        viewModelScope.launch {
+        directoryJob?.cancel()
+        directoryJob = viewModelScope.launch {
             mountSafTreeInternal(treeUri, openImmediately = true, persist = true)
         }
     }

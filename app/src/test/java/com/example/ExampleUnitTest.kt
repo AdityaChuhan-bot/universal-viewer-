@@ -131,6 +131,15 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun `supported filename wins over a conflicting generic or incorrect MIME`() {
+        assertEquals(ViewerKind.SPREADSHEET, FileRepository.resolveViewerKind("CSV", "application/pdf"))
+        assertEquals(ViewerKind.DOCX, FileRepository.resolveViewerKind("DOCX", "application/octet-stream"))
+        assertEquals("CSV", FileRepository.extractExtension("download.bin", "text/csv"))
+        assertEquals("PPTX", FileRepository.extractExtension("Document", "application/vnd.openxmlformats-officedocument.presentationml.presentation"))
+        assertEquals("ZIP", FileRepository.extractExtension("archive.zip", "application/zip"))
+    }
+
+    @Test
     fun `file classification and byte formatting`() {
         assertEquals(FormatCategory.PDFS, FileRepository.classifyCategory("PDF", "application/pdf"))
         assertEquals(FormatCategory.DOCUMENTS, FileRepository.classifyCategory("DOCX", ""))
