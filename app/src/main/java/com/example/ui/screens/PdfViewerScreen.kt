@@ -368,6 +368,7 @@ fun PdfViewerScreen(
                             val ratio = sessionState.pageAspectRatios[pageIndex]
                                 ?: sessionState.defaultAspectRatio
                             val pageEntry = sessionState.bitmaps[pageIndex]
+                            val pageError = sessionState.pageErrors[pageIndex]
 
                             val fitPageTargetWidth = remember(fitMode, availableHeightDp, availableWidthDp, ratio) {
                                 if (fitMode == PdfFitMode.PAGE) {
@@ -412,11 +413,16 @@ fun PdfViewerScreen(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(24.dp),
-                                                strokeWidth = 2.dp,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
+                                            if (pageError == null) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(24.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            } else {
+                                                Text(pageError, color = Color(0xFF30333B), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
+                                                OutlinedButton(onClick = { session.retryPage(pageIndex) }) { Text("Retry") }
+                                            }
                                             Text(
                                                 text = "PAGE ${pageIndex + 1}",
                                                 style = MonoSmallStyle,

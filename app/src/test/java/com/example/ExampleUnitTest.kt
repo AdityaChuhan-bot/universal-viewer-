@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.FileRepository
 import com.example.data.SemVerComparator
+import com.example.engine.EpubDocumentEngine
 import com.example.engine.DocxBlock
 import com.example.engine.DocxDocumentEngine
 import com.example.engine.PptxDocumentEngine
@@ -12,6 +13,7 @@ import com.example.model.FormatCategory
 import com.example.model.ViewerKind
 import com.example.pdf.PdfOpenFailureClassifier
 import com.example.pdf.PdfOpenStatus
+import com.example.pdf.PdfRasterBudget
 import com.example.pdf.ProgressivePageWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +29,17 @@ import java.util.zip.ZipOutputStream
 class ExampleUnitTest {
 
     // --- PDF progressive window & password classification ---
+
+    @Test
+    fun `pdf bitmap budget limits resolution and resident pages on smaller heaps`() {
+        val small = PdfRasterBudget.plan(2048, 64)
+        val large = PdfRasterBudget.plan(2048, 256)
+        assertTrue(small.widthPx < large.widthPx)
+        assertTrue(small.maxResident in 1..5)
+        assertTrue(large.maxResident in 1..5)
+        val smallWorstHeight = (small.widthPx / 0.45f).toInt().coerceAtMost(3072)
+        assertTrue(small.widthPx.toLong() * smallWorstHeight * 4 * small.maxResident <= 16L * 1024 * 1024)
+    }
 
     @Test
     fun `progressive window keeps only visible page and immediate neighbors on 60 page pdf`() {
@@ -127,7 +140,7 @@ class ExampleUnitTest {
         // Unsupported formats never falsely route to a viewer
         assertEquals(ViewerKind.UNSUPPORTED, FileRepository.resolveViewerKind("ZIP", "application/zip"))
         assertEquals(ViewerKind.UNSUPPORTED, FileRepository.resolveViewerKind("PSD", ""))
-        assertEquals(ViewerKind.UNSUPPORTED, FileRepository.resolveViewerKind("EPUB", ""))
+        assertEquals(ViewerKind.EPUB, FileRepository.resolveViewerKind("EPUB", ""))
         assertEquals(ViewerKind.UNSUPPORTED, FileRepository.resolveViewerKind("BIN", "application/octet-stream"))
     }
 
@@ -162,6 +175,19 @@ class ExampleUnitTest {
         assertEquals(ViewerKind.IMAGE, FileRepository.resolveViewerKind("GIF", ""))
         assertEquals(ViewerKind.VIDEO, FileRepository.resolveViewerKind("MKV", ""))
         assertEquals(ViewerKind.UNSUPPORTED, FileRepository.resolveViewerKind("SVG", "image/svg+xml"))
+    }
+
+    @Test
+    fun `epub uses declared chapter order and skips active content`() {
+        val container = """<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>"""
+        val opf = """<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>Sample Book</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>"""
+        fun chapter(title: String) = """<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Hidden</title></head><body><h1>$title</h1><script>never execute or display</script><p>Hello chapter.</p></body></html>"""
+        val zip = buildZip(mapOf("META-INF/container.xml" to container.toByteArray(), "OPS/book.opf" to opf.toByteArray(), "OPS/a.xhtml" to chapter("First").toByteArray(), "OPS/b.xhtml" to chapter("Second").toByteArray()))
+        val book = EpubDocumentEngine.parse(ByteArrayInputStream(zip))
+        assertEquals("Sample Book", book.title)
+        assertEquals(listOf("Second", "First"), book.chapters.map { it.title })
+        assertEquals(listOf("Second", "Hello chapter."), book.chapters.first().paragraphs)
+        assertFalse(book.truncated)
     }
 
     @Test

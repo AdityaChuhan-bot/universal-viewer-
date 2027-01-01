@@ -1,5 +1,6 @@
 package com.example.pdf
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -36,6 +37,7 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Pure-Kotlin progressive window calculator for multi-page PDF rendering.
@@ -147,6 +149,24 @@ object PdfOpenFailureClassifier {
     }
 }
 
+data class PdfRasterPlan(val widthPx: Int, val maxResident: Int)
+
+/** Conservative bitmap budgeting based on heap size; leave headroom for native resources and Compose. */
+object PdfRasterBudget {
+    fun plan(desiredWidthPx: Int, memoryClassMb: Int): PdfRasterPlan {
+        val budgetBytes = (memoryClassMb.coerceAtLeast(32).toLong() * 1024 * 1024 / 4)
+            .coerceIn(8L * 1024 * 1024, 64L * 1024 * 1024)
+        // A page can be as tall as width / 0.45, capped at 3072 pixels by the renderer.
+        // Leave at least half the budget free during a replacement render.
+        val safeWidth = sqrt((budgetBytes / 2.0 / 4.0) * 0.45).toInt().coerceAtLeast(540)
+        val width = desiredWidthPx.coerceIn(540, minOf(2048, safeWidth))
+        val worstHeight = (width / 0.45f).roundToInt().coerceIn(320, 3072)
+        val maxPageBytes = width.toLong() * worstHeight * 4L
+        val resident = (budgetBytes / maxPageBytes).toInt().coerceIn(1, 5)
+        return PdfRasterPlan(width, resident)
+    }
+}
+
 data class RenderedPageEntry(
     val bitmap: Bitmap,
     val renderWidthPx: Int,
@@ -158,6 +178,7 @@ data class PdfSessionState(
     val defaultAspectRatio: Float = 612f / 792f,
     val pageAspectRatios: Map<Int, Float> = emptyMap(),
     val bitmaps: Map<Int, RenderedPageEntry> = emptyMap(),
+    val pageErrors: Map<Int, String> = emptyMap(),
     val lastRenderMs: Long = 0L,
     val totalRenders: Int = 0,
     val isClosed: Boolean = false,
@@ -210,9 +231,11 @@ private class StandardPdfRendererBackend(
             }
             val renderH = (targetWidthPx / ratio).roundToInt().coerceIn(320, 3072)
             val bitmap = Bitmap.createBitmap(targetWidthPx, renderH, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            bitmap to ratio
+            try {
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                bitmap to ratio
+            } catch (e: Throwable) { bitmap.recycle(); throw e }
         }
     }
 
@@ -245,10 +268,12 @@ private class PreVPdfRendererBackend(
             }
             val renderH = (targetWidthPx / ratio).roundToInt().coerceIn(320, 3072)
             val bitmap = Bitmap.createBitmap(targetWidthPx, renderH, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(Color.WHITE)
-            val renderParams = RenderParams.Builder(RenderParams.RENDER_MODE_FOR_DISPLAY).build()
-            page.render(bitmap, null, null, renderParams)
-            bitmap to ratio
+            try {
+                bitmap.eraseColor(Color.WHITE)
+                val renderParams = RenderParams.Builder(RenderParams.RENDER_MODE_FOR_DISPLAY).build()
+                page.render(bitmap, null, null, renderParams)
+                bitmap to ratio
+            } catch (e: Throwable) { bitmap.recycle(); throw e }
         }
     }
 
@@ -272,6 +297,9 @@ class PdfDocumentSession(
     private var fileDescriptor: ParcelFileDescriptor? = null
     private var backend: NativePdfBackend? = null
     private var currentWindowJob: Job? = null
+    private val memoryClassMb = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.memoryClass ?: 128
+    private data class WindowRequest(val first: Int, val last: Int, val width: Int, val zoom: Float)
+    private var lastWindow: WindowRequest? = null
 
     private val _state = MutableStateFlow(PdfSessionState())
     val state: StateFlow<PdfSessionState> = _state.asStateFlow()
@@ -459,29 +487,33 @@ class PdfDocumentSession(
         val currentState = _state.value
         if (currentState.isClosed || !currentState.isReady || currentState.pageCount <= 0) return
 
+        lastWindow = WindowRequest(firstVisible, lastVisible, viewportWidthPx, zoomScale)
+
         // Quantize render width so smooth pinch gestures don't thrash bitmap allocations
         val zoomTier = when {
             zoomScale >= 1.85f -> 2.0f
             zoomScale >= 1.35f -> 1.5f
             else -> 1.0f
         }
-        val targetWidth = (viewportWidthPx.coerceIn(480, 1440) * zoomTier)
+        val requestedWidth = (viewportWidthPx.coerceIn(480, 1440) * zoomTier)
             .roundToInt()
             .coerceIn(540, 2048)
+        val plan = PdfRasterBudget.plan(requestedWidth, memoryClassMb)
+        val targetWidth = plan.widthPx
 
         val keepPages = ProgressivePageWindow.computeKeepPages(
             firstVisible = firstVisible,
             lastVisible = lastVisible,
             totalPages = currentState.pageCount,
             neighborRadius = 1,
-            maxResident = 5,
+            maxResident = plan.maxResident,
         )
 
         // Immediately evict out-of-window bitmaps from state
         val evictions = ProgressivePageWindow.computeEvictions(currentState.bitmaps.keys, keepPages)
-        if (evictions.isNotEmpty()) {
+        if (evictions.isNotEmpty() || currentState.pageErrors.keys.any { it !in keepPages }) {
             _state.update { s ->
-                s.copy(bitmaps = s.bitmaps.filterKeys { it in keepPages })
+                s.copy(bitmaps = s.bitmaps.filterKeys { it in keepPages }, pageErrors = s.pageErrors.filterKeys { it in keepPages })
             }
         }
 
@@ -493,7 +525,7 @@ class PdfDocumentSession(
             firstVisible = firstVisible,
             lastVisible = lastVisible,
             keepPages = keepPages,
-            alreadyCached = freshCached,
+            alreadyCached = freshCached + _state.value.pageErrors.keys,
         )
         currentWindowJob?.cancel()
         if (queue.isEmpty()) return
@@ -503,6 +535,12 @@ class PdfDocumentSession(
                 renderSinglePage(pageIndex, targetWidth, keepPages)
             }
         }
+    }
+
+    fun retryPage(pageIndex: Int) {
+        _state.update { it.copy(pageErrors = it.pageErrors - pageIndex) }
+        val window = lastWindow ?: return
+        updateVisibleWindow(window.first, window.last, window.width, window.zoom)
     }
 
     private suspend fun renderSinglePage(
@@ -541,6 +579,7 @@ class PdfDocumentSession(
                         updatedBitmaps[pageIndex] = RenderedPageEntry(bitmap, renderW)
                         s.copy(
                             bitmaps = updatedBitmaps,
+                            pageErrors = s.pageErrors - pageIndex,
                             pageAspectRatios = s.pageAspectRatios + (pageIndex to ratio),
                             lastRenderMs = elapsed,
                             totalRenders = s.totalRenders + 1,
@@ -549,8 +588,10 @@ class PdfDocumentSession(
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (_: OutOfMemoryError) {
+                _state.update { state -> if (state.isClosed) state else state.copy(pageErrors = state.pageErrors + (pageIndex to "Not enough memory. Zoom out and retry.")) }
             } catch (_: Exception) {
-                // Skip individual transient page errors without tearing down the session
+                _state.update { state -> if (state.isClosed) state else state.copy(pageErrors = state.pageErrors + (pageIndex to "This page could not be rendered.")) }
             }
         }
     }
@@ -577,6 +618,7 @@ class PdfDocumentSession(
         _state.update {
             it.copy(
                 bitmaps = emptyMap(),
+                pageErrors = emptyMap(),
                 isClosed = true,
             )
         }

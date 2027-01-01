@@ -28,6 +28,7 @@ enum class ViewerKind {
     VIDEO,
     AUDIO,
     TEXT,
+    EPUB,
     UNSUPPORTED,
 }
 
