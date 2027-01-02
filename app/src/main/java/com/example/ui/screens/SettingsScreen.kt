@@ -286,35 +286,44 @@ fun SettingsScreen(
                                 }
                             }
 
-                            HorizontalDivider(color = extras.outlineVariant.copy(alpha = 0.6f))
-
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "Surface Material",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = prefs.surfaceMaterial.upperName,
-                                        style = MonoSmallStyle,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-
-                                SegmentedSelectorRow(
-                                    items = SurfaceMaterial.entries,
-                                    selectedItem = prefs.surfaceMaterial,
-                                    labelProvider = { it.displayName },
-                                    tagPrefix = "surface_material",
-                                    onSelect = onSelectSurfaceMaterial,
-                                )
-                            }
                         }
+                    }
+                }
+            }
+
+            // Separate lazy item keeps Material reachable on short screens.
+            item {
+                GlassCard(shape = RoundedCornerShape(20.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Surface Material",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = prefs.surfaceMaterial.upperName,
+                                style = MonoSmallStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+
+                        SegmentedSelectorRow(
+                            items = SurfaceMaterial.entries,
+                            selectedItem = prefs.surfaceMaterial,
+                            labelProvider = { it.displayName },
+                            tagPrefix = "surface_material",
+                            onSelect = onSelectSurfaceMaterial,
+                        )
                     }
                 }
             }
