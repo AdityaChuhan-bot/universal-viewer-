@@ -151,20 +151,34 @@ object PdfOpenFailureClassifier {
 
 data class PdfRasterPlan(val widthPx: Int, val maxResident: Int)
 
-/** Conservative bitmap budgeting based on heap size; leave headroom for native resources and Compose. */
+/** Conservative bitmap budgeting: fit every visible page before allowing neighbor prefetch. */
 object PdfRasterBudget {
-    fun plan(desiredWidthPx: Int, memoryClassMb: Int): PdfRasterPlan {
+    fun plan(desiredWidthPx: Int, memoryClassMb: Int, visiblePageCount: Int = 1): PdfRasterPlan {
         val budgetBytes = (memoryClassMb.coerceAtLeast(32).toLong() * 1024 * 1024 / 4)
             .coerceIn(8L * 1024 * 1024, 64L * 1024 * 1024)
-        // A page can be as tall as width / 0.45, capped at 3072 pixels by the renderer.
-        // Leave at least half the budget free during a replacement render.
-        val safeWidth = sqrt((budgetBytes / 2.0 / 4.0) * 0.45).toInt().coerceAtLeast(540)
-        val width = desiredWidthPx.coerceIn(540, minOf(2048, safeWidth))
-        val worstHeight = (width / 0.45f).roundToInt().coerceIn(320, 3072)
-        val maxPageBytes = width.toLong() * worstHeight * 4L
-        val resident = (budgetBytes / maxPageBytes).toInt().coerceIn(1, 5)
+        val visible = visiblePageCount.coerceAtLeast(1)
+        val slots = visible.toLong() + 1L // one replacement bitmap in flight
+        val perPageBytes = budgetBytes / slots
+        fun worstPageBytes(width: Int): Long =
+            width.toLong() * (width / 0.45f).roundToInt().coerceIn(320, 3072) * 4L
+
+        // The minimum raster height is 320 px even for small widths. Lower the
+        // resolution rather than permanently dropping a visible page.
+        val safeWidth = minOf(
+            sqrt(perPageBytes / 4.0 * 0.45).toInt(),
+            (perPageBytes / (320L * 4L)).toInt(),
+        ).coerceAtLeast(1)
+        var width = minOf(desiredWidthPx.coerceIn(540, 2048), safeWidth)
+        while (width > 1 && worstPageBytes(width) > perPageBytes) width--
+        val resident = (budgetBytes / worstPageBytes(width) - 1L)
+            .coerceIn(visible.toLong(), maxOf(5, visible).toLong()).toInt()
         return PdfRasterPlan(width, resident)
     }
+}
+
+/** Failures are specific to the requested raster tier, not the whole page. */
+data class PdfPageRenderError(val message: String, val attemptedWidthPx: Int) {
+    fun blocks(targetWidthPx: Int): Boolean = abs(attemptedWidthPx - targetWidthPx) <= 64
 }
 
 data class RenderedPageEntry(
@@ -178,7 +192,7 @@ data class PdfSessionState(
     val defaultAspectRatio: Float = 612f / 792f,
     val pageAspectRatios: Map<Int, Float> = emptyMap(),
     val bitmaps: Map<Int, RenderedPageEntry> = emptyMap(),
-    val pageErrors: Map<Int, String> = emptyMap(),
+    val pageErrors: Map<Int, PdfPageRenderError> = emptyMap(),
     val lastRenderMs: Long = 0L,
     val totalRenders: Int = 0,
     val isClosed: Boolean = false,
@@ -498,7 +512,9 @@ class PdfDocumentSession(
         val requestedWidth = (viewportWidthPx.coerceIn(480, 1440) * zoomTier)
             .roundToInt()
             .coerceIn(540, 2048)
-        val plan = PdfRasterBudget.plan(requestedWidth, memoryClassMb)
+        val safeFirst = firstVisible.coerceIn(0, currentState.pageCount - 1)
+        val safeLast = lastVisible.coerceIn(safeFirst, currentState.pageCount - 1)
+        val plan = PdfRasterBudget.plan(requestedWidth, memoryClassMb, safeLast - safeFirst + 1)
         val targetWidth = plan.widthPx
 
         val keepPages = ProgressivePageWindow.computeKeepPages(
@@ -509,12 +525,18 @@ class PdfDocumentSession(
             maxResident = plan.maxResident,
         )
 
-        // Immediately evict out-of-window bitmaps from state
-        val evictions = ProgressivePageWindow.computeEvictions(currentState.bitmaps.keys, keepPages)
-        if (evictions.isNotEmpty() || currentState.pageErrors.keys.any { it !in keepPages }) {
-            _state.update { s ->
-                s.copy(bitmaps = s.bitmaps.filterKeys { it in keepPages }, pageErrors = s.pageErrors.filterKeys { it in keepPages })
-            }
+        // Cancel the outgoing queue before pruning. Drop oversized stale rasters
+        // when the visible set grows so a downscale is not blocked by old allocations.
+        currentWindowJob?.cancel()
+        _state.update { state ->
+            state.copy(
+                bitmaps = state.bitmaps.filter { (page, entry) ->
+                    page in keepPages && entry.renderWidthPx <= targetWidth + 64
+                },
+                pageErrors = state.pageErrors.filter { (page, error) ->
+                    page in keepPages && error.blocks(targetWidth)
+                },
+            )
         }
 
         val freshCached = _state.value.bitmaps
@@ -527,7 +549,6 @@ class PdfDocumentSession(
             keepPages = keepPages,
             alreadyCached = freshCached + _state.value.pageErrors.keys,
         )
-        currentWindowJob?.cancel()
         if (queue.isEmpty()) return
         currentWindowJob = scope.launch {
             for (pageIndex in queue) {
@@ -589,9 +610,15 @@ class PdfDocumentSession(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: OutOfMemoryError) {
-                _state.update { state -> if (state.isClosed) state else state.copy(pageErrors = state.pageErrors + (pageIndex to "Not enough memory. Zoom out and retry.")) }
+                currentCoroutineContext().ensureActive()
+                _state.update { state -> if (state.isClosed) state else state.copy(
+                    pageErrors = state.pageErrors + (pageIndex to PdfPageRenderError("Not enough memory. Zoom out and retry.", targetWidthPx)),
+                ) }
             } catch (_: Exception) {
-                _state.update { state -> if (state.isClosed) state else state.copy(pageErrors = state.pageErrors + (pageIndex to "This page could not be rendered.")) }
+                currentCoroutineContext().ensureActive()
+                _state.update { state -> if (state.isClosed) state else state.copy(
+                    pageErrors = state.pageErrors + (pageIndex to PdfPageRenderError("This page could not be rendered.", targetWidthPx)),
+                ) }
             }
         }
     }

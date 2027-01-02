@@ -396,12 +396,25 @@ fun PdfViewerScreen(
                                     .testTag("pdf_page_item_${pageIndex + 1}"),
                             ) {
                                 if (pageEntry != null) {
-                                    Image(
-                                        bitmap = pageEntry.bitmap.asImageBitmap(),
-                                        contentDescription = "PDF Page ${pageIndex + 1} of ${sessionState.pageCount}",
-                                        contentScale = ContentScale.FillBounds,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
+                                    Box(Modifier.fillMaxSize()) {
+                                        Image(
+                                            bitmap = pageEntry.bitmap.asImageBitmap(),
+                                            contentDescription = "PDF Page ${pageIndex + 1} of ${sessionState.pageCount}",
+                                            contentScale = ContentScale.FillBounds,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        if (pageError != null) {
+                                            Surface(
+                                                color = Color.White,
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
+                                            ) {
+                                                OutlinedButton(onClick = { session.retryPage(pageIndex) }) {
+                                                    Text("Retry sharper preview")
+                                                }
+                                            }
+                                        }
+                                    }
                                 } else {
                                     Box(
                                         modifier = Modifier
@@ -420,7 +433,7 @@ fun PdfViewerScreen(
                                                     color = MaterialTheme.colorScheme.primary,
                                                 )
                                             } else {
-                                                Text(pageError, color = Color(0xFF30333B), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
+                                                Text(pageError.message, color = Color(0xFF30333B), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
                                                 OutlinedButton(onClick = { session.retryPage(pageIndex) }) { Text("Retry") }
                                             }
                                             Text(
