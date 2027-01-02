@@ -2,6 +2,9 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -44,13 +47,16 @@ class ExampleRobolectricTest {
     @Test
     fun `browse, recent, and settings tabs function smoothly`() {
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_home").assertIsSelected()
         composeRule.onNodeWithTag("nav_browse").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_browse").assertIsSelected()
         composeRule.onNodeWithTag("browse_list").performScrollToNode(hasTestTag("saf_permission_panel"))
         composeRule.onNodeWithTag("saf_permission_panel").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_recent").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_recent").assertIsSelected()
         composeRule.onNodeWithTag("recent_list").performScrollToNode(hasTestTag("recent_open_file_button"))
         composeRule.onNodeWithTag("recent_open_file_button").assertIsDisplayed()
 
@@ -65,5 +71,21 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("cache_size_label"))
         composeRule.onNodeWithTag("cache_size_label").assertIsDisplayed()
+    }
+    @Test
+    fun `glass tab bar drag selects settings and solid mode keeps navigation usable`() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_home").assertIsSelected()
+        composeRule.onNodeWithTag("glass_bottom_nav").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_settings").assertIsSelected()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("surface_material_solid"))
+        composeRule.onNodeWithTag("surface_material_solid").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("surface_material_solid").assertIsSelected()
+        composeRule.onNodeWithTag("nav_browse").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_browse").assertIsSelected()
+        composeRule.onNodeWithTag("browse_list").assertIsDisplayed()
     }
 }
