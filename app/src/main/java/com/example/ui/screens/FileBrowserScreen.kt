@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import com.example.ui.components.GlassLensRow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -186,12 +189,13 @@ fun FileBrowserScreen(
             // Volume Selector Tabs
             item {
                 GlassCard(shape = RoundedCornerShape(20.dp)) {
-                    Row(
+                    GlassLensRow(
+                        count = StorageVolume.entries.size,
+                        selectedIndex = browser.selectedVolume.ordinal,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
+                    ) { glassEnabled ->
                         StorageVolume.entries.forEach { volume ->
                             val selected = volume == browser.selectedVolume
                             val activeBg = if (extras.isDark) {
@@ -202,10 +206,10 @@ fun FileBrowserScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 42.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) activeBg else Color.Transparent)
-                                    .clickable { onSelectVolume(volume) }
+                                    .background(if (selected && !glassEnabled) activeBg else Color.Transparent)
+                                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelectVolume(volume) })
                                     .testTag("volume_tab_${volume.name.lowercase()}"),
                                 contentAlignment = Alignment.Center,
                             ) {

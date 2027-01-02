@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import com.example.ui.components.GlassLensRow
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -283,35 +286,44 @@ fun SettingsScreen(
                                 }
                             }
 
-                            HorizontalDivider(color = extras.outlineVariant.copy(alpha = 0.6f))
-
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "Surface Material",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = prefs.surfaceMaterial.upperName,
-                                        style = MonoSmallStyle,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-
-                                SegmentedSelectorRow(
-                                    items = SurfaceMaterial.entries,
-                                    selectedItem = prefs.surfaceMaterial,
-                                    labelProvider = { it.displayName },
-                                    tagPrefix = "surface_material",
-                                    onSelect = onSelectSurfaceMaterial,
-                                )
-                            }
                         }
+                    }
+                }
+            }
+
+            // Separate lazy item keeps Material reachable on short screens.
+            item {
+                GlassCard(shape = RoundedCornerShape(20.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Surface Material",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = prefs.surfaceMaterial.upperName,
+                                style = MonoSmallStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+
+                        SegmentedSelectorRow(
+                            items = SurfaceMaterial.entries,
+                            selectedItem = prefs.surfaceMaterial,
+                            labelProvider = { it.displayName },
+                            tagPrefix = "surface_material",
+                            onSelect = onSelectSurfaceMaterial,
+                        )
                     }
                 }
             }
@@ -546,24 +558,25 @@ private fun <T> SegmentedSelectorRow(
     val trackColor = if (extras.isDark) extras.surfaceContainerHigh else extras.surfaceContainer
     val activeColor = if (extras.isDark) extras.surfaceContainerLow else extras.surfaceContainerLowest
 
-    Row(
+    GlassLensRow(
+        count = items.size,
+        selectedIndex = items.indexOf(selectedItem),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(trackColor)
             .border(1.dp, extras.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
             .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    ) { glassEnabled ->
         items.forEach { item ->
             val selected = item == selectedItem
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 38.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (selected) activeColor else Color.Transparent)
-                    .clickable { onSelect(item) }
+                    .background(if (selected && !glassEnabled) activeColor else Color.Transparent)
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(item) })
                     .padding(horizontal = 6.dp, vertical = 8.dp)
                     .testTag("${tagPrefix}_${labelProvider(item).lowercase().replace(" ", "_")}"),
                 contentAlignment = Alignment.Center,
