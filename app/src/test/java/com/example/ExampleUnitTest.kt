@@ -13,6 +13,7 @@ import com.example.model.FormatCategory
 import com.example.model.ViewerKind
 import com.example.pdf.PdfOpenFailureClassifier
 import com.example.pdf.PdfOpenStatus
+import com.example.pdf.PdfPageRenderError
 import com.example.pdf.PdfRasterBudget
 import com.example.pdf.ProgressivePageWindow
 import org.junit.Assert.assertEquals
@@ -25,6 +26,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.math.roundToInt
 
 class ExampleUnitTest {
 
@@ -39,6 +41,41 @@ class ExampleUnitTest {
         assertTrue(large.maxResident in 1..5)
         val smallWorstHeight = (small.widthPx / 0.45f).toInt().coerceAtMost(3072)
         assertTrue(small.widthPx.toLong() * smallWorstHeight * 4 * small.maxResident <= 16L * 1024 * 1024)
+    }
+
+    @Test
+    fun `three visible PDF pages all get queued even at a 64 MiB heap`() {
+        val plan = PdfRasterBudget.plan(1080, 64, visiblePageCount = 3)
+        assertTrue(plan.widthPx < 1080)
+        val keep = ProgressivePageWindow.computeKeepPages(10, 12, 60, maxResident = plan.maxResident)
+        assertTrue(keep.containsAll(setOf(10, 11, 12)))
+        val queue = ProgressivePageWindow.orderedRenderQueue(10, 12, keep, emptySet())
+        assertEquals(setOf(10, 11, 12), queue.take(3).toSet())
+        val worstHeight = (plan.widthPx / 0.45f).roundToInt().coerceIn(320, 3072)
+        assertTrue(plan.widthPx.toLong() * worstHeight * 4L * (plan.maxResident + 1) <= 16L * 1024 * 1024)
+    }
+
+    @Test
+    fun `dense visible PDF window trades raster resolution for coverage`() {
+        val plan = PdfRasterBudget.plan(1080, 32, visiblePageCount = 9)
+        val keep = ProgressivePageWindow.computeKeepPages(10, 18, 60, maxResident = plan.maxResident)
+        assertTrue(keep.containsAll((10..18).toSet()))
+        val worstHeight = (plan.widthPx / 0.45f).roundToInt().coerceIn(320, 3072)
+        assertTrue(plan.widthPx.toLong() * worstHeight * 4L * (plan.maxResident + 1) <= 8L * 1024 * 1024)
+    }
+
+    @Test
+    fun `failed upscale does not block a different raster request`() {
+        val error = PdfPageRenderError("Not enough memory", 1500)
+        assertTrue(error.blocks(1500))
+        assertTrue(error.blocks(1450))
+        assertFalse(error.blocks(1080))
+        assertFalse(error.blocks(2048))
+        val oldBitmapWidth = 1080
+        val newWidth = 1200
+        val oldBitmapFresh = kotlin.math.abs(oldBitmapWidth - newWidth) <= 64
+        val blocked = if (oldBitmapFresh || error.blocks(newWidth)) setOf(2) else emptySet()
+        assertEquals(listOf(2), ProgressivePageWindow.orderedRenderQueue(2, 2, setOf(2), blocked))
     }
 
     @Test
