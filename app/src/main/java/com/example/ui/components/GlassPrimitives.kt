@@ -543,7 +543,8 @@ fun FloatingGlassBottomNav(
                 onDragSelect = { onSelectTab(TopLevelTab.entries[it]) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp),
+                    .height(64.dp)
+                    .testTag("glass_bottom_nav"),
             ) { glassEnabled ->
                 TopLevelTab.entries.forEach { tab ->
                     val selected = tab == currentTab
