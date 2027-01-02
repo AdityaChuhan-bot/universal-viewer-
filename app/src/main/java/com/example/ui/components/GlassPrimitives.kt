@@ -1,5 +1,15 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -44,7 +54,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -149,15 +158,15 @@ fun rememberGlassHazeStyle(elevated: Boolean = false): HazeStyle {
     val baseBg = if (extras.isDark) extras.surfaceContainer else extras.surfaceContainerLowest
     val tintAlpha = when (extras.surfaceMaterial) {
         SurfaceMaterial.LIQUID_GLASS -> if (elevated) {
-            if (extras.isDark) 0.72f else 0.74f
+            if (extras.isDark) 0.70f else 0.80f
         } else {
-            if (extras.isDark) 0.66f else 0.70f
+            if (extras.isDark) 0.62f else 0.85f
         }
         SurfaceMaterial.SUBTLE_TINT -> if (extras.isDark) 0.82f else 0.84f
         SurfaceMaterial.SOLID -> 1.0f
     }
     val blurRadius = when (extras.surfaceMaterial) {
-        SurfaceMaterial.LIQUID_GLASS -> if (elevated) 24.dp else 18.dp
+        SurfaceMaterial.LIQUID_GLASS -> if (elevated) 22.dp else 12.dp
         SurfaceMaterial.SUBTLE_TINT -> 12.dp
         SurfaceMaterial.SOLID -> 0.dp
     }
@@ -171,7 +180,7 @@ fun rememberGlassHazeStyle(elevated: Boolean = false): HazeStyle {
         backgroundColor = baseBg,
         tint = HazeTint(color = tintColor),
         blurRadius = blurRadius,
-        noiseFactor = if (extras.surfaceMaterial == SurfaceMaterial.LIQUID_GLASS) 0.04f else 0f,
+        noiseFactor = if (extras.surfaceMaterial == SurfaceMaterial.LIQUID_GLASS) 0.018f else 0f,
     )
 }
 
@@ -189,11 +198,21 @@ fun GlassCard(
     val hazeStyle = rememberGlassHazeStyle(elevated = elevated)
     val solidBg = if (extras.isDark) extras.surfaceContainer else extras.surfaceContainerLowest
     val borderColor = extras.outlineVariant.copy(alpha = 0.7f)
-    val specularColor = if (extras.surfaceMaterial == SurfaceMaterial.SOLID) {
-        Color.Transparent
-    } else {
-        extras.glassSpecular
-    }
+    val liquid = extras.surfaceMaterial == SurfaceMaterial.LIQUID_GLASS
+    // GlassCard's light rim wraps the whole shape instead of a flat top stroke.
+    val rim = if (liquid) {
+        Modifier.border(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (extras.isDark) 0.45f else 0.95f),
+                    extras.outlineVariant.copy(alpha = 0.52f),
+                    Color.White.copy(alpha = if (extras.isDark) 0.16f else 0.70f),
+                ),
+            ),
+            shape = shape,
+        )
+    } else Modifier
 
     val hazeModifier = if (useHaze) {
         Modifier
@@ -212,27 +231,17 @@ fun GlassCard(
     Surface(
         modifier = modifier
             .shadow(
-                elevation = if (extras.surfaceMaterial == SurfaceMaterial.SOLID) 2.dp else 8.dp,
+                elevation = if (extras.surfaceMaterial == SurfaceMaterial.SOLID) 2.dp else if (elevated) 8.dp else 4.dp,
                 shape = shape,
                 ambientColor = Color(0xFF0F172A).copy(alpha = extras.glassShadowAlpha),
                 spotColor = Color(0xFF0F172A).copy(alpha = extras.glassShadowAlpha),
             )
             .then(hazeModifier)
             .then(clickableModifier)
-            .drawWithContent {
-                drawContent()
-                if (specularColor != Color.Transparent) {
-                    drawLine(
-                        color = specularColor,
-                        start = Offset(16f, 1.5f),
-                        end = Offset(size.width - 16f, 1.5f),
-                        strokeWidth = 2f,
-                    )
-                }
-            },
+            .then(rim),
         shape = shape,
         color = if (useHaze) Color.Transparent else solidBg,
-        border = BorderStroke(1.dp, borderColor),
+        border = if (liquid) null else BorderStroke(1.dp, borderColor),
     ) {
         Column(content = content)
     }
@@ -391,20 +400,43 @@ fun GlassIconButton(
     size: Dp = 44.dp,
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
+    val extras = UniversalTheme.extras
+    val liquid = extras.surfaceMaterial == SurfaceMaterial.LIQUID_GLASS
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (liquid && pressed) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 247f),
+        label = "glass button swell",
+    )
     Box(
         modifier = modifier
             .size(size)
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .clip(RoundedCornerShape(50))
+            .clickable(interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick, role = Role.Button),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(21.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(size.coerceAtLeast(32.dp) * 0.82f)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(RoundedCornerShape(50))
+                .then(if (liquid) Modifier.background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = if (extras.isDark) 0.17f else 0.76f),
+                            Color.White.copy(alpha = if (extras.isDark) 0.03f else 0.26f)),
+                    ),
+                ).border(1.dp, extras.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(50)) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(21.dp),
+            )
+        }
     }
 }
 
@@ -501,17 +533,18 @@ fun FloatingGlassBottomNav(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(32.dp),
             elevated = true,
             hazeState = hazeState,
         ) {
-            Row(
+            GlassLensRow(
+                count = TopLevelTab.entries.size,
+                selectedIndex = currentTab.ordinal,
+                onDragSelect = { onSelectTab(TopLevelTab.entries[it]) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            ) { glassEnabled ->
                 TopLevelTab.entries.forEach { tab ->
                     val selected = tab == currentTab
                     val tint = if (selected) {
@@ -524,8 +557,9 @@ fun FloatingGlassBottomNav(
                             .weight(1f)
                             .height(64.dp)
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelectTab(tab) }
+                            .clip(RoundedCornerShape(50))
+                            .then(if (!glassEnabled && selected) Modifier.background(UniversalTheme.extras.surfaceContainerHigh) else Modifier)
+                            .selectable(selected = selected, role = Role.Tab, onClick = { onSelectTab(tab) })
                             .testTag(tab.testTag),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
