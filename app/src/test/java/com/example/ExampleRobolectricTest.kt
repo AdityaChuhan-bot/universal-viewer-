@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -81,7 +82,12 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("nav_settings").assertIsSelected()
         composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("surface_material_solid"))
         composeRule.onNodeWithTag("surface_material_solid").performClick()
-        composeRule.waitForIdle()
+        // DataStore persists on its own I/O dispatcher; Compose idle alone does
+        // not guarantee the preference flow has emitted and recomposed.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(hasTestTag("surface_material_solid") and isSelected())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("surface_material_solid").assertIsSelected()
         composeRule.onNodeWithTag("nav_browse").performClick()
         composeRule.waitForIdle()
