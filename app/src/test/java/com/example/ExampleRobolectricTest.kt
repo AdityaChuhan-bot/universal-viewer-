@@ -1,9 +1,12 @@
 package com.example
 
 import android.content.Context
+import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -81,10 +85,14 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_settings").assertIsSelected()
         composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("surface_material_solid"))
-        composeRule.onNodeWithTag("surface_material_solid").performClick()
-        // DataStore persists on its own I/O dispatcher; Compose idle alone does
-        // not guarantee the preference flow has emitted and recomposed.
+        val solid = composeRule.onNodeWithTag("surface_material_solid")
+        solid.performScrollTo()
+        solid.assertIsDisplayed()
+        solid.performTouchInput { click() }
+        // Robolectric's paused Android looper must process the coroutine
+        // continuation when DataStore completes its write on Dispatchers.IO.
         composeRule.waitUntil(timeoutMillis = 10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
             composeRule.onAllNodes(hasTestTag("surface_material_solid") and isSelected())
                 .fetchSemanticsNodes().isNotEmpty()
         }
