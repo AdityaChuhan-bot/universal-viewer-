@@ -46,7 +46,7 @@ A lightweight, fast, local-first Android file viewer built with **Kotlin**, **Je
   - **EPUB**: Basic DRM-free chapter text reader honoring package spine order with chapter navigation, adjustable text size, selection and resume. No external resources or scripts are loaded; images and complex styling are not reproduced.
   - **Unsupported Formats**: Clear, honest fallback view with file metadata and quick picker to open another file.
 - **Persistent Recent Files & Mounted Folders**: Remembers SAF folder grants and recently opened file URIs locally in Jetpack DataStore, automatically detecting moved, deleted, or permission-expired files.
-- **Liquid Glass Appearance System**: Light, Dark, and System themes, 6 accent color presets, and 3 glass material modes (Subtle, Frosted, Clear).
+- **Liquid Glass Appearance System**: Light, Dark, and System themes, 6 accent color presets, and 3 material modes (Liquid Glass, Subtle Tint, Solid). The native glass theme adapts [Liquid Glass UI](https://github.com/AdityaChuhan-bot/liquid-glass) (MIT): frosted Haze cards with luminous rims, responsive glass toolbar buttons, spring-driven selection lenses and draggable floating navigation. The React/WebGL engine is not embedded; native Compose keeps document content sharp and offers a solid fallback. [Bundled third-party notices](app/src/main/assets/liquid_glass_notice.txt).
 - **Optional GitHub Release Update Checker**: Disabled offline, never polls in the background, never auto-installs APKs, and links strictly to verified releases on this repository.
 
 ## Planned / Future Roadmap
